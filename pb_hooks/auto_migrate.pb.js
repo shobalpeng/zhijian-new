@@ -94,7 +94,12 @@ onBootstrap(function (e) {
                 var arr = JSON.parse(raw);
                 if (arr && arr.length) {
                     for (var j = 0; j < arr.length; j++) {
-                        if (arr[j] && arr[j].name && arr[j].fields) defs.push(arr[j]);
+                        if (!(arr[j] && arr[j].name && arr[j].fields)) continue;
+                        // menu 模块是脚手架 demo：system_menu 的 parent 字段指向不存在的集合 id，
+                        // 在容器里 /app/migrations 是平铺的（本地开发按模块目录跳过了 menu），
+                        // 不排除会每轮启动都失败并阻止写 stamp
+                        if (arr[j].name === "system_menu" || arr[j].id === "pbc_1234567890") continue;
+                        defs.push(arr[j]);
                     }
                 }
             } catch (err2) {
