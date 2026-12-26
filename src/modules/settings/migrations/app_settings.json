@@ -1,0 +1,22 @@
+[
+  {
+    "id": "zj_app_settings",
+    "name": "app_settings",
+    "type": "base",
+    "system": false,
+    "listRule": null,
+    "viewRule": null,
+    "createRule": null,
+    "updateRule": null,
+    "deleteRule": null,
+    "fields": [
+      { "autogeneratePattern": "[a-z0-9]{15}", "hidden": false, "id": "text_id", "max": 15, "min": 15, "name": "id", "pattern": "^[a-z0-9]+$", "presentable": false, "primaryKey": true, "required": true, "system": true, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_corpid", "max": 100, "min": 0, "name": "wecom_corpid", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_corpsecret", "max": 200, "min": 0, "name": "wecom_corpsecret", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_agentid", "max": 50, "min": 0, "name": "wecom_agentid", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_touser", "max": 500, "min": 0, "name": "wecom_touser", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_media_id", "max": 200, "min": 0, "name": "wecom_media_id", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" }
+    ],
+    "indexes": []
+  }
+]

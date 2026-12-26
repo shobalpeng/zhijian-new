@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAuth } from '@/components/auth-provider';
 import { pb } from '@/lib/pocketbase';
+import { cn } from '@/lib/utils';
 import { FormPage, Field } from '@/components/common/form-page';
 import { LoadingText } from '@/components/common/list-parts';
 import { Input } from '@/components/ui/input';
@@ -16,7 +17,13 @@ interface Anniversary {
   date: string;
   note?: string;
   is_lunar?: boolean;
+  kind?: 'anniversary' | 'birthday';
+  is_pinned?: boolean;
   is_together?: boolean;
+  notify_enabled?: boolean;
+  notify_days_before?: number;
+  notify_time?: string;
+  notify_target?: 'self' | 'both';
 }
 
 function SwitchRow({
@@ -33,7 +40,7 @@ function SwitchRow({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+    <div className="flex items-center justify-between rounded-xl bg-muted/40 p-4">
       <div>
         <Label htmlFor={id} className="text-sm font-medium">
           {label}
@@ -45,7 +52,12 @@ function SwitchRow({
   );
 }
 
-/** 添加 / 编辑纪念日（对齐 V1 的 /anniversaries/create） */
+const KIND_OPTIONS: { value: 'anniversary' | 'birthday'; label: string }[] = [
+  { value: 'anniversary', label: '纪念日' },
+  { value: 'birthday', label: '生日' },
+];
+
+/** 添加 / 编辑纪念日或生日（对齐 V1 的 /anniversaries/create） */
 export function AnniversaryFormPage() {
   const { id } = useParams();
   const isEdit = !!id;
@@ -56,26 +68,15 @@ export function AnniversaryFormPage() {
   const [date, setDate] = useState('');
   const [note, setNote] = useState('');
   const [isLunar, setIsLunar] = useState(false);
-  const [isTogether, setIsTogether] = useState(false);
-  const [hasTogether, setHasTogether] = useState(false);
+  const [kind, setKind] = useState<'anniversary' | 'birthday'>('anniversary');
+  const [isPinned, setIsPinned] = useState(false);
+  const [notifyEnabled, setNotifyEnabled] = useState(false);
+  const [notifyDays, setNotifyDays] = useState('7');
+  const [notifyTime, setNotifyTime] = useState('09:00');
+  const [notifyTarget, setNotifyTarget] = useState<'self' | 'both'>('self');
 
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
-
-  // 已经存在「在一起纪念日」时，不再显示这个开关（与 V1 一致）
-  useEffect(() => {
-    void (async () => {
-      try {
-        const res = await pb.collection('anniversaries').getList(1, 1, {
-          filter: 'is_together = true',
-          $autoCancel: false,
-        });
-        setHasTogether(res.totalItems > 0);
-      } catch {
-        /* 忽略 */
-      }
-    })();
-  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -88,7 +89,12 @@ export function AnniversaryFormPage() {
         setDate(rec.date?.slice(0, 10) ?? '');
         setNote(rec.note ?? '');
         setIsLunar(!!rec.is_lunar);
-        setIsTogether(!!rec.is_together);
+        setKind(rec.kind === 'birthday' ? 'birthday' : 'anniversary');
+        setIsPinned(rec.kind === 'birthday' ? false : !!(rec.is_pinned || rec.is_together));
+        setNotifyEnabled(!!rec.notify_enabled);
+        setNotifyDays(String(rec.notify_days_before || 7));
+        setNotifyTime(rec.notify_time || '09:00');
+        setNotifyTarget(rec.notify_target === 'both' ? 'both' : 'self');
       } catch {
         toast.error('找不到这个纪念日');
         navigate('/anniversaries', { replace: true });
@@ -104,14 +110,50 @@ export function AnniversaryFormPage() {
       toast.error('请填写名称和日期');
       return;
     }
+    const daysNum = Number(notifyDays);
+    if (notifyEnabled) {
+      if (!Number.isInteger(daysNum) || daysNum < 1 || daysNum > 365) {
+        toast.error('提前天数需为 1~365 的整数');
+        return;
+      }
+      if (!notifyTime) {
+        toast.error('请选择提醒时间');
+        return;
+      }
+    }
     setSubmitting(true);
     try {
+      const pinnedEffective = kind !== 'birthday' && isPinned;
+
+      // 置顶只能有一个：先把其余置顶取消（后端钩子也会兜底）
+      if (pinnedEffective) {
+        const filter = isEdit
+          ? `(is_pinned = true || is_together = true) && id != "${id}"`
+          : 'is_pinned = true || is_together = true';
+        const others = await pb.collection('anniversaries').getFullList<Anniversary>({
+          filter,
+          $autoCancel: false,
+        });
+        for (const o of others) {
+          await pb.collection('anniversaries').update(o.id, {
+            is_pinned: false,
+            is_together: false,
+          });
+        }
+      }
+
       const fd = new FormData();
       fd.append('name', name.trim());
       fd.append('date', date);
       fd.append('note', note.trim());
       fd.append('is_lunar', isLunar ? 'true' : 'false');
-      fd.append('is_together', isTogether ? 'true' : 'false');
+      fd.append('kind', kind);
+      fd.append('is_pinned', pinnedEffective ? 'true' : 'false');
+      fd.append('is_together', 'false');
+      fd.append('notify_enabled', notifyEnabled ? 'true' : 'false');
+      fd.append('notify_days_before', String(daysNum || 7));
+      fd.append('notify_time', notifyTime || '09:00');
+      fd.append('notify_target', notifyTarget);
 
       if (isEdit) {
         await pb.collection('anniversaries').update(id!, fd);
@@ -133,20 +175,53 @@ export function AnniversaryFormPage() {
 
   return (
     <FormPage
-      title={isEdit ? '编辑纪念日' : '添加纪念日'}
+      title={
+        isEdit
+          ? kind === 'birthday'
+            ? '编辑生日'
+            : '编辑纪念日'
+          : kind === 'birthday'
+            ? '添加生日'
+            : '添加纪念日'
+      }
       onSubmit={submit}
-      submitLabel={isEdit ? '保存修改' : '添加纪念日'}
+      submitLabel={isEdit ? '保存修改' : kind === 'birthday' ? '添加生日' : '添加纪念日'}
       disabled={!name.trim() || !date}
       submitting={submitting}
       submittingLabel={isEdit ? '保存中…' : '添加中…'}
     >
-      <Field label="名称 *" htmlFor="anniv-name">
+      <Field label={kind === 'birthday' ? '姓名 *' : '名称 *'} htmlFor="anniv-name">
         <Input
           id="anniv-name"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="如：Ta的生日"
+          placeholder={kind === 'birthday' ? '如：张三' : '如：在一起纪念日'}
         />
+      </Field>
+
+      <Field label="类型 *">
+        <div className="grid grid-cols-2 gap-2">
+          {KIND_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => {
+                setKind(opt.value);
+                // 生日不支持置顶
+                if (opt.value === 'birthday') setIsPinned(false);
+              }}
+              aria-pressed={kind === opt.value}
+              className={cn(
+                'h-11 rounded-xl text-sm font-medium transition-colors',
+                kind === opt.value
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted/60 text-muted-foreground hover:bg-muted',
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </Field>
 
       <Field label="日期 *" htmlFor="anniv-date">
@@ -175,14 +250,86 @@ export function AnniversaryFormPage() {
         />
       </Field>
 
-      {(!hasTogether || isTogether) && (
+      {kind !== 'birthday' && (
         <SwitchRow
-          id="anniv-together"
-          label="设为在一起纪念日"
-          hint="首页将显示在一起的天数"
-          checked={isTogether}
-          onChange={setIsTogether}
+          id="anniv-pinned"
+          label="置顶"
+          hint="首页显示已过天数，列表排在最前；同时只能有一个置顶"
+          checked={isPinned}
+          onChange={setIsPinned}
         />
+      )}
+
+      <SwitchRow
+        id="anniv-notify"
+        label="微信提醒"
+        hint="在纪念日/生日前通过企业微信发送提醒"
+        checked={notifyEnabled}
+        onChange={setNotifyEnabled}
+      />
+
+      {notifyEnabled && (
+        <div className="space-y-4 rounded-xl bg-muted/40 p-4">
+          <div className="space-y-2">
+            <Label htmlFor="anniv-notify-days">提前天数</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="anniv-notify-days"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={365}
+                step={1}
+                value={notifyDays}
+                onChange={(e) => setNotifyDays(e.target.value)}
+                placeholder="7"
+              />
+              <span className="shrink-0 text-sm text-muted-foreground">天</span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              距纪念日小于等于该天数后，每天到点提醒直到当天；1~365，默认 7 天
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="anniv-notify-time">提醒时间</Label>
+            <Input
+              id="anniv-notify-time"
+              type="time"
+              value={notifyTime}
+              onChange={(e) => setNotifyTime(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">按北京时间推送，默认 09:00</p>
+          </div>
+
+          <div className="space-y-2">
+            <Label>提醒对象</Label>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { value: 'self' as const, label: '只提醒自己' },
+                { value: 'both' as const, label: '我们俩都发' },
+              ]).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setNotifyTarget(opt.value)}
+                  aria-pressed={notifyTarget === opt.value}
+                  className={cn(
+                    'h-11 rounded-xl text-sm font-medium transition-colors',
+                    notifyTarget === opt.value
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-card text-muted-foreground hover:bg-muted',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              「自己」指记录创建者；接收人需先在「我的 → 消息推送」里各自设置，未设置的会跳过。
+            </p>
+          </div>
+        </div>
       )}
     </FormPage>
   );

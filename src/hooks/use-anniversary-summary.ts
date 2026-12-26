@@ -1,18 +1,34 @@
 import { useMemo } from 'react';
 import { useCollection } from '@/hooks/use-collection';
 import { daysSince, nextOccurrence } from '@/lib/lunar';
-import { today } from '@/lib/format';
 
 interface AnniversaryRow {
   id: string;
   name: string;
   date: string;
   is_lunar?: boolean;
+  kind?: 'anniversary' | 'birthday';
+  is_pinned?: boolean;
+  /** 旧字段：早期「设为在一起纪念日」，升级后等价于置顶；保留兼容旧数据 */
   is_together?: boolean;
 }
 
+export interface UpcomingAnniversary {
+  name: string;
+  daysUntil: number;
+  /** 第几周年 / 几岁 */
+  years: number;
+  kind: 'anniversary' | 'birthday';
+}
+
+export interface PinnedAnniversary {
+  name: string;
+  /** 从起始日期到今天经过的天数 */
+  days: number;
+}
+
 /**
- * 首页用：在一起天数 + 最近的一次纪念日倒计时（与 V1 的 PointsOverview/ActivityTimeline 口径一致）。
+ * 首页用：置顶纪念日的已过天数 + 最近的一次提醒。
  */
 export function useAnniversarySummary() {
   const list = useCollection<AnniversaryRow>('anniversaries', { sort: '-created_at' });
@@ -20,23 +36,35 @@ export function useAnniversarySummary() {
   return useMemo(() => {
     const all = list.allRecords.length ? list.allRecords : list.records;
     if (all.length === 0) {
-      return { togetherDays: null as number | null, upcoming: null as { name: string; daysUntil: number } | null };
+      return {
+        pinned: null as PinnedAnniversary | null,
+        upcoming: null as UpcomingAnniversary | null,
+      };
     }
 
-    const together = all.find((a) => a.is_together);
-    const togetherDays = together ? daysSince(together.date, together.is_lunar) : null;
+    // 生日不支持置顶
+    const pinnedRow =
+      all.find((a) => a.kind !== 'birthday' && a.is_pinned) ??
+      all.find((a) => a.kind !== 'birthday' && a.is_together);
+    const pinned = pinnedRow
+      ? { name: pinnedRow.name, days: daysSince(pinnedRow.date, pinnedRow.is_lunar) }
+      : null;
 
-    // 「距离下一次…还剩」取最近的一次（含在一起纪念日）
-    let upcoming: { name: string; daysUntil: number } | null = null;
+    // 取最近的一次提醒（纪念日与生日共用一套倒计时）
+    let upcoming: UpcomingAnniversary | null = null;
     for (const a of all) {
       const occ = nextOccurrence(a.date, a.is_lunar);
-      if (!upcoming || occ.daysUntil < upcoming.daysUntil) {
-        upcoming = { name: a.name, daysUntil: occ.daysUntil };
+      const candidate: UpcomingAnniversary = {
+        name: a.name,
+        daysUntil: occ.daysUntil,
+        years: occ.years,
+        kind: a.kind === 'birthday' ? 'birthday' : 'anniversary',
+      };
+      if (!upcoming || candidate.daysUntil < upcoming.daysUntil) {
+        upcoming = candidate;
       }
     }
 
-    // 生日等当天 0 天时展示「就是今天」，由调用方处理；这里保留 0
-    void today();
-    return { togetherDays, upcoming };
+    return { pinned, upcoming };
   }, [list.allRecords, list.records]);
 }

@@ -9,6 +9,7 @@ import { SettingsGroup, SettingsRow } from '@/components/common/settings-list';
 import { COLOR_LABELS } from '@/components/theme-sync';
 import {
   ArrowRightStartOnRectangleIcon,
+  BellAlertIcon,
   HeartIcon,
   MoonIcon,
   ShieldCheckIcon,
@@ -60,6 +61,7 @@ export function MePage() {
       <SettingsGroup>
         <SettingsRow icon={HeartIcon} label="伴侣" to="/me/partner" value={partnerName} />
         <SettingsRow icon={MoonIcon} label="外观" to="/me/appearance" value={appearanceLabel} />
+        <SettingsRow icon={BellAlertIcon} label="消息推送" to="/me/notify" />
         <SettingsRow icon={ShieldCheckIcon} label="账号安全" to="/me/security" value="修改密码" />
       </SettingsGroup>
 

@@ -57,15 +57,15 @@ function displayName(user: { name?: string; username?: string } | null) {
   return user?.name || user?.username || '未命名';
 }
 
-/** 积分卡：我 / Ta + 在一起天数（对齐 V1 PointsOverview） */
+/** 积分卡：我 / Ta + 置顶纪念日已过天数（对齐 V1 PointsOverview） */
 function PointsCard({
   myPoints,
   partnerPoints,
-  togetherDays,
+  pinned,
 }: {
   myPoints: number;
   partnerPoints: number;
-  togetherDays: number | null;
+  pinned: { name: string; days: number } | null;
 }) {
   return (
     <Card className="rounded-2xl py-2.5">
@@ -84,12 +84,14 @@ function PointsCard({
           </div>
         </div>
 
-        {togetherDays !== null && (
+        {pinned !== null && (
           /* 垂直居中：文字行盒在「分隔线 ↔ 卡片外底边」之间上下留白相等（实测各 10px）。
              pb-0：卡片自身的 py-2.5 已提供底部空间，再加 pb 会把文字顶上去。 */
           <p className="mt-2.5 flex items-center justify-center gap-1 border-t pt-2.5 pb-0 text-xs font-medium text-primary">
             <span aria-hidden="true">💕</span>
-            <span>和Ta在一起已经 {togetherDays} 天</span>
+            <span>
+              {pinned.name}已经 {pinned.days} 天
+            </span>
           </p>
         )}
       </CardContent>
@@ -133,13 +135,22 @@ function PendingCard({
   );
 }
 
-/** 最近动态卡（对齐 V1 ActivityTimeline：纪念日倒计时 + 最近确认的任务/心愿） */
+/** 最近动态卡（对齐 V1 ActivityTimeline：纪念日/生日倒计时 + 最近确认的任务/心愿） */
 function RecentCard({
   upcoming,
 }: {
-  upcoming: { name: string; daysUntil: number } | null;
+  upcoming: { name: string; daysUntil: number; years: number; kind: 'anniversary' | 'birthday' } | null;
 }) {
   const activities = useRecentActivity(2);
+  const upcomingLabel = upcoming
+    ? upcoming.kind === 'birthday'
+      ? upcoming.years > 0
+        ? `${upcoming.name}${upcoming.years}岁生日`
+        : `${upcoming.name}生日`
+      : upcoming.years > 0
+        ? `${upcoming.name}${upcoming.years}周年纪念日`
+        : `${upcoming.name}纪念日`
+    : '';
 
   return (
     <Card className="rounded-2xl py-4.5">
@@ -153,7 +164,7 @@ function RecentCard({
           <div className="flex items-start gap-3 border-b pb-2.5">
             <CalendarDaysIcon className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
             <p className="text-xs leading-relaxed">
-              <span className="text-muted-foreground">距离下一次{upcoming.name}还剩</span>
+              <span className="text-muted-foreground">距离{upcomingLabel}还有</span>
               <span className="font-bold text-primary">
                 {' '}
                 {upcoming.daysUntil === 0 ? '0天，就是今天！' : `${upcoming.daysUntil}天`}
@@ -200,7 +211,7 @@ export function Home() {
   const { user, partner } = useAuth();
   const balance = useBalance();
   const pending = usePendingCount();
-  const { togetherDays, upcoming } = useAnniversarySummary();
+  const { pinned, upcoming } = useAnniversarySummary();
   const navigate = useNavigate();
 
   const copyCode = async () => {
@@ -241,7 +252,7 @@ export function Home() {
         <PointsCard
           myPoints={balance?.me ?? 0}
           partnerPoints={balance?.partner ?? 0}
-          togetherDays={togetherDays}
+          pinned={pinned}
         />
       ) : (
         /* 未配对：邀请码卡片（配对入口） */

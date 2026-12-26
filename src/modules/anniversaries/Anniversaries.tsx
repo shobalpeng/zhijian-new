@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { CalendarDaysIcon, PencilIcon, TrashIcon } from '@heroicons/react/24/outline';
+import { CakeIcon, CalendarDaysIcon, PencilIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { useCollection } from '@/hooks/use-collection';
-import { EmptyState, LoadMoreButton, LoadingText, PageHeader } from '@/components/common/list-parts';
+import { EmptyState, LoadingText, PageHeader } from '@/components/common/list-parts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -16,7 +16,12 @@ interface Anniversary {
   date: string;
   note?: string;
   is_lunar?: boolean;
+  kind?: 'anniversary' | 'birthday';
+  is_pinned?: boolean;
+  /** 旧字段：升级前的「同一个在一起纪念日」，按置顶兼容 */
   is_together?: boolean;
+  notify_enabled?: boolean;
+  notify_days_before?: number;
   user?: string;
 }
 
@@ -24,13 +29,19 @@ export function AnniversariesPage() {
   const navigate = useNavigate();
   const list = useCollection<Anniversary>('anniversaries', { sort: '-created_at' });
 
+  // 按「距今天数」排序必须基于全量数据 —— 只用分页的 records 会把第二页之后更近的纪念日漏掉
+  // 置顶项排在最前，其余按距今天数升序
   const sorted = useMemo(() => {
-    return [...list.records].sort((a, b) => {
+    const source = list.allRecords.length > 0 ? list.allRecords : list.records;
+    return [...source].sort((a, b) => {
+      const pin = Number(!!(b.kind !== 'birthday' && (b.is_pinned || b.is_together))) -
+        Number(!!(a.kind !== 'birthday' && (a.is_pinned || a.is_together)));
+      if (pin !== 0) return pin;
       const da = nextOccurrence(a.date, a.is_lunar).daysUntil;
       const db = nextOccurrence(b.date, b.is_lunar).daysUntil;
       return da - db;
     });
-  }, [list.records]);
+  }, [list.allRecords, list.records]);
 
   const remove = async (a: Anniversary) => {
     try {
@@ -45,7 +56,7 @@ export function AnniversariesPage() {
     <div className="space-y-4 pb-4">
       <PageHeader
         title="纪念日"
-        subtitle={`共 ${list.records.length} 个`}
+        subtitle={`共 ${list.total} 个`}
         action={
           <Button asChild className="rounded-xl">
             <Link to="/anniversaries/new">新增</Link>
@@ -53,46 +64,66 @@ export function AnniversariesPage() {
         }
       />
 
-      {list.loading && list.records.length === 0 ? (
+      {list.loading && sorted.length === 0 ? (
         <LoadingText />
-      ) : list.records.length === 0 ? (
+      ) : sorted.length === 0 ? (
         <EmptyState text="还没有纪念日，新增一个吧" />
       ) : (
         <div className="space-y-3">
           {sorted.map((a) => {
             const occ = nextOccurrence(a.date, a.is_lunar);
             const isToday = occ.daysUntil === 0;
+            const isBirthday = a.kind === 'birthday';
+            const isPinned = a.kind !== 'birthday' && !!(a.is_pinned || a.is_together);
+            const Icon = isBirthday ? CakeIcon : CalendarDaysIcon;
 
             return (
               <Card key={a.id} className="rounded-2xl">
                 <CardContent className="flex items-start gap-3 pt-4">
                   <div className="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl bg-primary/10 text-primary">
-                    <CalendarDaysIcon className="h-5 w-5" />
+                    <Icon className="h-5 w-5" />
                   </div>
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <p className="truncate font-medium">{a.name}</p>
+                      {isPinned && (
+                        <Badge className="rounded-full text-xs">置顶</Badge>
+                      )}
+                      {isBirthday && (
+                        <Badge variant="secondary" className="rounded-full text-xs">
+                          生日
+                        </Badge>
+                      )}
                       {a.is_lunar && (
                         <Badge variant="secondary" className="rounded-full text-xs">
                           农历
+                        </Badge>
+                      )}
+                      {a.notify_enabled && (
+                        <Badge variant="secondary" className="rounded-full text-xs">
+                          提前 {a.notify_days_before || 7} 天起提醒
                         </Badge>
                       )}
                     </div>
 
                     <p className="mt-0.5 text-xs text-muted-foreground">
                       {a.date.slice(0, 10)}
-                      {a.is_lunar && ` · 今年公历 ${occ.solarDate}`}
+                      {a.is_lunar && ` · 公历 ${occ.solarDate}`}
                     </p>
 
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <Badge className={`rounded-full ${isToday ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>
                         {isToday ? '就是今天' : `还有 ${occ.daysUntil} 天`}
                       </Badge>
-                      {a.is_together ? (
+                      {isPinned ? (
                         <span className="text-xs text-muted-foreground">
-                          在一起 {daysSince(a.date, a.is_lunar)} 天
+                          已经 {daysSince(a.date, a.is_lunar)} 天
                         </span>
+                      ) : isBirthday ? (
+                        occ.years > 0 && (
+                          <span className="text-xs text-muted-foreground">{occ.years} 岁生日</span>
+                        )
                       ) : (
                         occ.years > 0 && (
                           <span className="text-xs text-muted-foreground">第 {occ.years} 周年</span>
@@ -131,12 +162,6 @@ export function AnniversariesPage() {
       )}
 
       <p className="pt-1 text-center text-xs text-muted-foreground">今天是 {today()}</p>
-        <LoadMoreButton
-          hasMore={list.hasMore}
-          remaining={list.remaining}
-          loading={list.loadingMore}
-          onClick={() => void list.loadMore()}
-        />
     </div>
   );
 }
