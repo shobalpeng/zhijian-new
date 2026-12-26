@@ -1,0 +1,69 @@
+[
+  {
+    "id": "_pb_users_auth_",
+    "name": "users",
+    "type": "auth",
+    "system": false,
+    "listRule": "id = @request.auth.id || id = @request.auth.paired_user",
+    "viewRule": "id = @request.auth.id || id = @request.auth.paired_user",
+    "createRule": "",
+    "updateRule": "id = @request.auth.id",
+    "deleteRule": "id = @request.auth.id",
+    "fields": [
+      {
+        "hidden": false,
+        "id": "text_username",
+        "autogeneratePattern": "",
+        "max": 50,
+        "min": 1,
+        "name": "username",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": true,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "hidden": false,
+        "id": "text_invite_code",
+        "autogeneratePattern": "",
+        "max": 20,
+        "min": 0,
+        "name": "invite_code",
+        "pattern": "",
+        "presentable": false,
+        "primaryKey": false,
+        "required": false,
+        "system": false,
+        "type": "text"
+      },
+      {
+        "cascadeDelete": false,
+        "collectionId": "_pb_users_auth_",
+        "hidden": false,
+        "id": "rel_paired_user",
+        "maxSelect": 1,
+        "minSelect": 0,
+        "name": "paired_user",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "relation"
+      },
+      {
+        "hidden": false,
+        "id": "bool_is_admin",
+        "name": "is_admin",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "bool"
+      }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX `idx_zj_users_username` ON `users` (`username`)",
+      "CREATE UNIQUE INDEX `idx_zj_users_invite_code` ON `users` (`invite_code`)"
+    ]
+  }
+]

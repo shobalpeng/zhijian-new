@@ -21,98 +21,46 @@
 | 项目 | 要求 |
 |---|---|
 | NAS | 支持 Docker（群晖 Container Manager / 威联通 Container Station / fnOS / Unraid 等） |
-| 架构 | x86_64 或 arm64 均可（构建时自动选对应的 PocketBase 二进制） |
+| 架构 | amd64 或 arm64 均可（GHCR 镜像同时包含两种架构） |
 | 端口 | 选一个空闲端口，例如 `8099`（不要用 80，NAS 自己的反代通常占了） |
-| 网络 | **构建时**需要访问 4 个外部源（见下表）；运行期完全不需要外网 |
+| 网络 | 运行期完全不需要外网；NAS 只需能拉取 GHCR 镜像 |
 
-### 构建时的网络需求（`docker compose up -d --build` 这一步）
-
-| 拉取的东西 | 来源 | 国内是否通常可用 | 不通时怎么办 |
-|---|---|---|---|
-| `node:20-alpine`、`nginx:stable-alpine` 基础镜像（**只需这 2 个**） | Docker Hub | 慢/被限流，或加速器返回 **401** | 跑 `sh deploy/pull-images.sh`（见下） |
-| npm 依赖（`npm ci`） | npm registry（默认已指向 **npmmirror**） | 一般可用 | 换回 `https://registry.npmjs.org` |
-| Alpine 的 `tzdata`/`python3` | dl-cdn.alpinelinux.org | 一般可用 | 删掉 Dockerfile 里那行 `apk add`（时区退化为 UTC，建表改在宿主机跑） |
-| ~~PocketBase 二进制~~ | ~~GitHub Releases~~ | — | ✅ **已用离线文件解决，见下** |
-
-> **只有「运行期」不需要外网**：装好之后，PocketBase、前端、图片都在你自己的 NAS 上跑，不依赖任何外部服务。
-
-### ⚠️ 先拉基础镜像：应对镜像加速器 401
-
-如果构建时报：
-
-```
-failed to resolve source metadata for docker.io/library/alpine:3.20: ...
-https://docker.fnnas.com/... → 401 Unauthorized
-```
-
-说明 NAS 的镜像加速器（这里是 `docker.fnnas.com`）拒绝了请求。**在 NAS 上先跑一次**：
-
-```bash
-cd /volume1/docker/zhijian
-sh deploy/pull-images.sh
-```
-
-脚本会依次尝试 `docker.m.daocloud.io` → `mirror.ccs.tencentyun.com` → `hub-mirror.c.163.com` → `docker.1ms.run` → `docker.nju.edu.cn`，
-把能拉下来的镜像**打回官方 tag**（`docker tag`），这样 Dockerfile 里的 `FROM node:20-alpine` 会直接命中本地镜像，构建时不再联网。
-
-也可以手动执行（等价）：
-
-```bash
-docker pull docker.m.daocloud.io/library/node:20-alpine
-docker pull docker.m.daocloud.io/library/nginx:stable-alpine
-docker tag docker.m.daocloud.io/library/node:20-alpine node:20-alpine
-docker tag docker.m.daocloud.io/library/nginx:stable-alpine nginx:stable-alpine
-```
-
-> 为什么只要 2 个镜像：Dockerfile 已把原来独立的 `alpine:3.20` 阶段合并进 `node:20-alpine`
-> （它本身就是 alpine 系，能直接 cp/chmod），不再需要单独拉 alpine。
-
-
-### 离线包（解决 GitHub 拉不动）—— 已经帮你备好了
-
-`deploy/offline/` 目录里**已经放好两个架构的 PocketBase 二进制**（v0.40.6，静态编译，alpine 可直接跑）：
-
-```
-deploy/offline/
-├── pocketbase-linux-amd64    32 MB   x86_64 NAS（群晖/威联通多数型号）
-├── pocketbase-linux-arm64    31 MB   ARM NAS（部分国产 NAS / 树莓派）
-├── prepare-offline.sh / .ps1         一键重新生成的脚本
-└── npm-cache/                         预留：npm 离线缓存（当前为空）
-```
-
-Dockerfile 会自动按构建架构挑对应的那份，**检测到就直接用，全程不访问 GitHub**（连 `curl`/`unzip` 都不会装）。构建日志里会看到：
-
-```
->> 使用离线 PocketBase 二进制: amd64
-```
-
-> 这两个文件体积 63 MB，已加入 `.gitignore` 不入库；换机器时用 `prepare-offline` 脚本重新生成即可（脚本会从 GitHub 下载并解压成上面的文件名）。
->
-> 只带其中一个架构也行，把不需要的那个删掉即可，构建时按架构取。
-
-### 完全离线（NAS 完全不能出网）
-
-在有网的电脑上构建好镜像，再搬过去：
-
-```bash
-# 有网的电脑（有 Docker 即可，架构需与 NAS 一致）
-docker build -t zhijian:1.0 .
-docker save zhijian:1.0 -o zhijian-1.0.tar
-
-# 传到 NAS 后
-docker load -i zhijian-1.0.tar
-docker compose up -d      # 注意用 up 而不是 up --build
-```
-
-> 跨架构时本机构建不了（例如此处是 Windows），请用对应架构的机器或 `docker buildx` 远程构建。
+**默认流程**：GitHub Actions 构建镜像 → NAS `docker pull` + `docker compose up -d`。完整步骤见 [`deploy/GITHUB-ACTIONS.md`](./GITHUB-ACTIONS.md)。
 
 ---
 
-## 二、准备数据目录
+## 二、拉取镜像并启动
+
+`docker-compose.yml` 默认使用 GHCR 的 `:latest`，支持用环境变量 `ZJ_IMAGE` 指定版本。
+
+```bash
+# 1) 登录 GHCR（私有包需要；PAT 权限勾 read:packages）
+docker login ghcr.io -u <GitHub用户名> -p <PAT>
+
+# 2) 拉取版本镜像
+cd /volume1/docker/zhijian
+docker pull ghcr.io/<用户名>/zhijian:v1.1.1
+
+# 3) 固定本次版本（写入同目录 .env，或临时环境变量）
+echo 'ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.1.1' > .env
+
+# 4) 启动
+docker compose up -d
+docker compose ps
+docker compose logs -f zhijian
+```
+
+浏览器打开 `http://<NAS内网IP>:8099`。
+
+> 升级版本时：`docker pull` 新版本 → 更新 `.env` 里的 `ZJ_IMAGE` → `docker compose up -d`。数据在 `data/pb_data` 卷里不会丢。
+
+---
+
+## 三、准备数据
 
 数据全在 `pb_data` 这一个目录里（数据库 + 上传的图片），**备份/迁移都只备份它**。
 
-### 方式 A：迁移你现在的数据（推荐）
+### 迁移现有数据
 
 在**开发机**上先把 PocketBase 停掉（否则 SQLite 的 WAL 文件可能不一致），再整个目录拷走：
 
@@ -120,157 +68,34 @@ docker compose up -d      # 注意用 up 而不是 up --build
 # Windows（开发机）：先停 PocketBase
 Stop-Process -Name pocketbase -Force -ErrorAction SilentlyContinue
 
-# 打包 .pocketbase/pb_data（含 data.db / storage / wal）
-Compress-Archive -Path "E:\SourceCode\workbuddy\zhijian2\zhijianV1.1\.pocketbase\pb_data\*" `
-                  -DestinationPath "E:\SourceCode\workbuddy\zhijian2\pb_data.zip" -Force
+# 打包 .pocketbase/pb_data（含 data.db / storage / wal），路径按实际项目目录替换
+Compress-Archive -Path "<项目目录>\.pocketbase\pb_data\*" `
+                  -DestinationPath "<项目目录>\pb_data.zip" -Force
 ```
 
-把 `pb_data.zip` 上传到 NAS，解压到项目目录下的 `data/pb_data`：
+把 `pb_data.zip` 上传到 NAS，解压到项目目录下的 `data/pb_data`（得到 `data/pb_data/data.db`、`storage/` 等）。迁移前建议先备份一份现有 `data/pb_data`。
 
-```
-zhijianV1.1/
-└── data/
-    └── pb_data/
-        ├── data.db          ← 数据库
-        ├── auxiliary.db
-        └── storage/         ← 上传的图片
-```
+### 全新空库
 
-> 建议先备份一份 `data.db.bak_before_clear_20261024_213446`（清零积分那次）以防万一。
-
-### 方式 B：全新空库
-
-什么都不拷，直接用方式 B 启动，然后在下面「六、新建部署（无旧数据）」里建表。
+什么都不用准备，直接准备空目录 `data/pb_data` 启动，见下一节。
 
 ---
 
-## 三、拷贝清单（到底要拷什么）
+## 四、新建部署（无旧数据）
 
-### 方式 A：用打包脚本（推荐，一步到位）
+1. 准备空的数据目录 `data/pb_data`，启动容器。启动钩子 `auto_migrate` 会自动创建全部集合、字段、索引与访问规则（含 `users` 的 `username` / `invite_code` / `paired_user` / `is_admin` 扩展字段），**不需要手动建表**；日志里会看到 `[auto_migrate] 新建集合 …` / `更新集合 users …`。
 
-在**开发机**的项目根目录执行：
+2. 创建首个超级管理员（PocketBase v0.40 **没有默认管理员账号密码**，`PB_ADMIN_EMAIL` / `PB_ADMIN_PASSWORD` 环境变量也不生效）。二选一：
+   - 浏览器打开 `http://<NAS内网IP>:8099/_/`，按页面引导创建；
+   - 或在容器内执行：
+     ```bash
+     docker compose exec zhijian /usr/local/bin/pocketbase superuser upsert \
+       admin@zhijian.app '换成你自己的强密码' --dir=/pb/pb_data
+     ```
 
-```powershell
-powershell -ExecutionPolicy Bypass -File deploy\pack-for-nas.ps1
-```
+3. 用该账号登录 `/_/` 后台；普通用户在首页注册，再用邀请码「绑定伴侣」。
 
-> 脚本会先检查 PocketBase 是否在运行——**运行中拷 SQLite 可能拿到不一致的数据**，
-> 它会提示你先停掉（`Stop-Process -Name pocketbase -Force`），停完再跑一次即可。
-> 只想带数据库不要图片（图片 319MB）：加 `-SkipImages`。
-
-产出在项目根的 `dist-nas/`：
-
-| 包 | 体积 | 内容 |
-|---|---|---|
-| `zhijian-app.tar.gz` | **23 MB** | 应用代码 + Dockerfile + 离线 PocketBase 二进制（压缩后 63MB → 23MB） |
-| `pb_data.tar.gz` | **274 MB** | 数据库 `data.db`（348KB）+ `storage/` 里的 164 张图片（319MB） |
-
-拷到 NAS 后解包并启动：
-
-```bash
-mkdir -p /volume1/docker/zhijian/data
-tar -xzf zhijian-app.tar.gz -C /volume1/docker/zhijian
-tar -xzf pb_data.tar.gz  -C /volume1/docker/zhijian/data   # 解出 data/pb_data
-cd /volume1/docker/zhijian
-docker compose up -d --build
-```
-
-### 方式 B：手动拷（清单）
-
-**必须拷的**（放到 NAS 的 `/volume1/docker/zhijian/`）：
-
-| 路径 | 说明 |
-|---|---|
-| `Dockerfile` | 镜像构建 |
-| `docker-compose.yml` | 编排（含端口与数据卷） |
-| `nginx.conf` | 静态托管 + 反代 |
-| `.dockerignore` | 构建上下文排除规则（**隐藏文件，别漏**） |
-| `package.json`、`package-lock.json` | 依赖清单（`npm ci` 靠它） |
-| `tsconfig.json`、`tsconfig.app.json`、`tsconfig.node.json` | TS 配置 |
-| `vite.config.ts` | 构建配置（含 /api 代理） |
-| `index.html` | 入口 HTML |
-| `components.json` | shadcn 组件配置 |
-| `src/` | ★ 全部前端源码 |
-| `public/` | 静态资源 |
-| `pb_hooks/` | ★ **PocketBase 业务钩子**（状态机/积分/配对），少了功能会失效 |
-| `scripts/` | 管理脚本（全新部署建表用 `apply_collections.py`） |
-| `deploy/` | 含 `offline/` 的两个 PocketBase 二进制（63MB）+ `pull-images.sh`（预拉基础镜像）+ `pack-for-nas.ps1`（打包脚本）+ 本文档 |
-
-**另外要拷的数据**：
-
-| 从本机 | 到 NAS | 说明 |
-|---|---|---|
-| `.pocketbase/pb_data/` | `data/pb_data/` | 数据库 + 上传的图片（**先停 PocketBase 再拷**） |
-
-**不用拷的**：
-
-| 东西 | 原因 |
-|---|---|
-| `node_modules/` | 镜像构建时 `npm ci` 现场装 |
-| `dist/` | 镜像构建时现场 build |
-| `.pocketbase/`、`pb_data/` | 运行期数据，按上面的表单独拷 |
-| `.env` | 含密钥，且被 `.dockerignore` 排除 |
-| `docs/`、`AGENTS.md`、根 `README.md` | 文档，不影响运行 |
-| `.tmp*`、`*.log`、`dist-nas/` | 临时文件 |
-
----
-
-## 四、构建与启动
-
-> **三种模式**，取决于你想在哪构建：
->
-> | 模式 | 在哪构建 | 命令 | 适合 |
-> |---|---|---|---|
-> | **⭐ 模式 C. GitHub Actions** | GitHub 云端 | `git push` 或手动触发 workflow | **你本机没 Docker；NAS 也没网络** |
-> | **模式 A. 镜像交付** | 在你有 Docker 的机器上 | 构建 → `docker save` → NAS `docker load` → `up -d` | NAS 不想装构建环境 |
-> | **模式 B. NAS 上直接构建** | 在 NAS 上 | `docker compose -f docker-compose.build.yml up -d --build` | NAS 能访问 Docker Hub、npm 源 |
->
-> **模式 C 的完整步骤见 [`deploy/GITHUB-ACTIONS.md`](./GITHUB-ACTIONS.md)**（最省事，强烈推荐）。
-> 模式 A 的细节见 [`deploy/IMAGE-SHIP.md`](./IMAGE-SHIP.md)。
-
-### 模式 C：GitHub Actions 构建（推荐，无需本机装 Docker）
-
-```bash
-git add . && git commit -m "..."
-git tag v1.0.0 && git push origin main v1.0.0
-```
-
-Actions 自动构建 amd64 + arm64 双架构镜像 → 推到 `ghcr.io` → NAS 上：
-
-```bash
-docker login ghcr.io -u <GitHub用户名> -p <PAT>   # 私有包需要
-cd /volume1/docker/zhijian
-docker pull ghcr.io/<你的用户名>/zhijian:v1.0.0
-docker compose up -d
-```
-
-### 模式 B：在 NAS 上直接构建
-
-```bash
-cd /volume1/docker/zhijian
-
-# ① 先拉基础镜像（镜像加速器 401 时必做，见上文）
-sh deploy/pull-images.sh
-
-# ② 构建并启动（用 build 版 compose）
-docker compose -f docker-compose.build.yml up -d --build
-
-# 看状态
-docker compose ps
-docker compose logs -f zhijian
-```
-
-也可以用 NAS 的图形界面：
-
-- **群晖 Container Manager**：项目 → 新增 → 选择 `docker-compose.yml` → 构建
-- **威联通 Container Station**：应用程序 → 容器 → 新增 → 使用编排文件
-
-端口在 `docker-compose.yml` 里改：
-
-```yaml
-ports:
-  - "8099:80"    # 左边是宿主机端口，随便换成你不冲突的
-```
+4. 需要用企业微信推送 / 纪念日提醒时：在「我的 → 消息推送」填写企业配置（企业ID、Secret、AgentId、素材 ID，两人共用），每个账号再各自设置自己的「接收人」（按账号独立，只有自己能看到）。
 
 ---
 
@@ -281,36 +106,17 @@ ports:
 | 检查 | 期望 |
 |---|---|
 | 首页 | 正常渲染，显示「织间」 |
-| 登录 | 用 `怦怦` / `马乃` 之一能登录（数据已迁移的话） |
+| 登录 | 全新部署：先注册账号再配对；迁移旧数据时：用原有账号登录 |
 | 管理后台 | `http://<NAS内网IP>:8099/_/` 能打开并登录 |
 | 图片 | 聚餐列表里的照片能显示（说明 `storage/` 挂载正确） |
 | 实时同步 | 在后台改一条记录，前端页面会自动刷新（SSE 反代正常） |
+| 微信提醒 | 「我的 → 消息推送」里企业配置保存后，各自设置接收人，点「发送测试」能收到企业微信消息 |
 
 ---
 
-## 六、新建部署（无旧数据）
+## 六、域名 + HTTPS（推荐）
 
-1. `docker-compose.yml` 里填上超级管理员账号（**仅首次、数据目录为空时生效**）：
-
-   ```yaml
-   environment:
-     PB_ADMIN_EMAIL: "admin@zhijian.app"
-     PB_ADMIN_PASSWORD: "换成你自己的强密码"
-   ```
-
-2. 启动后容器内建表（脚本已打进镜像）：
-
-   ```bash
-   docker compose exec zhijian python3 /app/scripts/apply_collections.py http://127.0.0.1:8090
-   ```
-
-3. 建完表后去 `/_/` 后台改掉初始密码，并删掉这两个环境变量再重启。
-
----
-
-## 七、域名 + HTTPS（推荐）
-
-在 NAS 的反向代理里新增一条规则（群晖：登录面板 → 登录门户 → 高级 → 反向代理）：
+在 NAS 的反向代理里新增一条规则（群晖：控制面板 → 登录门户 → 高级 → 反向代理）：
 
 | 项 | 值 |
 |---|---|
@@ -321,18 +127,18 @@ ports:
 | 目标端口 | `443` |
 | 证书 | Let's Encrypt（群晖可自动申请） |
 
-> 如果你的反代是 **nginx** 而不是 NAS 自带的，需要加这两项，否则实时订阅和图片上传会出问题：
+> 如果你的反代是 **nginx** 而不是 NAS 自带的，需要加这几项，否则实时订阅和图片上传会出问题：
 > ```nginx
 > proxy_buffering off;         # realtime(SSE) 必需
 > client_max_body_size 40m;    # 图片上传
 > proxy_read_timeout 3600s;
 > ```
 
-**必须用 HTTPS**：PocketBase 的认证依赖 Cookie 的 `Secure` 标记，HTTP 下登录态无法保持（浏览器会拒绝保存）。
+**建议用 HTTPS**：公网访问时避免密码和 token 明文传输。注意登录态由前端 SDK 保存在浏览器 localStorage（Authorization 头），HTTP 下也能登录，并非“必须 HTTPS 才能保持登录”。
 
 ---
 
-## 八、日常运维
+## 七、日常运维
 
 ### 备份
 
@@ -353,11 +159,12 @@ docker compose start
 ### 升级
 
 ```bash
-git pull                # 或重新上传源码
-docker compose up -d --build
+docker pull ghcr.io/shobalpeng/zhijian:v1.1.1   # 换成目标版本（仓库所有者按实际替换）
+echo 'ZJ_IMAGE=ghcr.io/shobalpeng/zhijian:v1.1.1' > .env
+docker compose up -d
 ```
 
-数据在挂载卷里，升级镜像不会丢数据。
+数据在挂载卷里，升级镜像不会丢数据。新增集合 / 字段 / 索引 / 规则会在容器启动时由 `auto_migrate` 自动补齐（看日志 `[auto_migrate]` 行）。
 
 ### 回滚
 
@@ -377,24 +184,25 @@ docker compose exec zhijian ls -la /pb/pb_data
 
 ---
 
-## 九、常见问题
+## 八、常见问题
 
 | 现象 | 原因 / 解决 |
 |---|---|
+| **全新部署登录不了 `/_/`，不知道管理员密码** | 没有默认账号密码：打开 `/_/` 首次引导创建，或执行 `docker compose exec zhijian /usr/local/bin/pocketbase superuser upsert <邮箱> <密码> --dir=/pb/pb_data` |
+| **纪念日/生日提醒没收到** | ① 记录要开启「微信提醒」并设置了提前天数/提醒时间；② 企业配置和当前账号自己的「我的接收人」都要填；③ 只在提前窗口内（距下次 ≤ 提前天数，含当天）的北京时间设定分钟发送；④ 容器要在运行；确认日志里有 `[anniversary_reminder]` |
+| **升级后怎么确认自动迁移生效** | 看启动日志是否有 `[auto_migrate] 新建集合/更新集合 …`；没有则说明迁移 JSON 指纹没变、无需改动；有 `应用失败` 会打印集合名，不会写 stamp，下次启动重试 |
 | **`invalid containerPort: 80`** | compose 的 `ports` 写法被 NAS 的解析器误读。已把 `docker-compose.yml` 改成**长语法 + 纯数字**（`target: 80` / `published: 8099`）。若仍报错，直接用最简版本：<br>`ports:`<br>`  - "8099:80"`<br>（注意**必须带引号**：YAML 1.1 会把没引号的 `8099:80` 当成 60 进制数 `485980`） |
-| **拉基础镜像报 401 Unauthorized** | NAS 的镜像加速器拒绝了请求 → 先跑 `sh deploy/pull-images.sh`（换镜像源拉取并打回官方 tag）。见「构建时的网络需求」一节 |
 | 页面能开但数据全是空的 | `data/pb_data` 没挂对，或 `pb_data` 是从运行中的实例直接拷的（SQLite 不一致）→ 停服后重拷 |
 | 图片显示 404 | `storage/` 没随 `pb_data` 一起拷过去 |
-| 登录后立刻掉线 | 没走 HTTPS，Cookie 的 Secure 标记被浏览器拒绝 |
+| 登录后立刻掉线 | 先确认接口 401/网络反代正常；登录态在浏览器 localStorage，不依赖 Cookie；公网建议 HTTPS，但 HTTP 下也能登录 |
 | 实时同步不刷新 | 反代开了缓冲 → `proxy_buffering off` |
 | 任务/心愿的积分不对 | `pb_hooks/` 没进镜像 → 确认目录在，且容器内 `ls /pb/pb_hooks` 有 `.pb.js` 文件 |
 | 改了密码后界面显示「未绑定」 | 旧版前端 bug（改密码会作废 token），已在新版修复：改密后自动重新登录 |
-| 启动报 `unsupported arch` | NAS 是特殊架构（如 loong64），需自行下载对应 PocketBase 二进制替换 |
-| 8080/8090 端口冲突 | 改 `docker-compose.yml` 里 `ports` 的左边端口号 |
+| 宿主机 8099 端口被占用 | 改 `docker-compose.yml` 里 `ports` 的 `published`（宿主机端口）；容器内 PocketBase 的 8090 不对外暴露，不存在端口冲突 |
 
 ---
 
-## 十、与其他方案的取舍
+## 九、与其他方案的取舍
 
 | 方案 | 适用 | 缺点 |
 |---|---|---|

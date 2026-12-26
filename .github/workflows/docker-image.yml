@@ -97,12 +97,25 @@ jobs:
           mkdir -p ~/.ssh
           echo "${{ secrets.NAS_SSH_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
+          # 变量必须作为参数显式传到远端（ssh 默认不转发本地 env）；
+          # 远端更新 .env 里的 ZJ_IMAGE，确保 compose 使用本次拉取的版本镜像
           ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-            "$NAS_SSH_USER@$NAS_SSH_HOST" <<'REMOTE'
+            "$NAS_SSH_USER@$NAS_SSH_HOST" \
+            sh -s -- "$NAS_APP_DIR" "$GHCR_TOKEN" "$IMAGE_FULL" "${{ github.actor }}" <<'REMOTE'
           set -e
-          cd "$NAS_APP_DIR"
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker pull "$IMAGE_FULL"
+          APP_DIR="$1"
+          TOKEN="$2"
+          IMAGE="$3"
+          ACTOR="$4"
+          cd "$APP_DIR"
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull "$IMAGE"
+          touch .env
+          if grep -q '^ZJ_IMAGE=' .env; then
+            sed -i "s|^ZJ_IMAGE=.*|ZJ_IMAGE=$IMAGE|" .env
+          else
+            printf 'ZJ_IMAGE=%s\n' "$IMAGE" >> .env
+          fi
           docker compose up -d
           docker compose ps
           REMOTE

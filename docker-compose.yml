@@ -1,6 +1,10 @@
 services:
   zhijian:
-    image: zhijian:1.0
+    # 默认使用 GitHub Actions 构建并推送到 GHCR 的镜像（:latest）。
+    # 固定版本：在 compose 同目录 .env 写 ZJ_IMAGE=ghcr.io/shobalpeng/zhijian:v1.1.1，
+    # 或临时执行 ZJ_IMAGE=ghcr.io/shobalpeng/zhijian:v1.1.1 docker compose up -d
+    # 本地自行构建：用 docker-compose.build.yml 叠加（那里会把 image 覆盖为 zhijian:1.0）
+    image: ${ZJ_IMAGE:-ghcr.io/shobalpeng/zhijian:latest}
     container_name: zhijian
     restart: unless-stopped
     ports:
@@ -12,10 +16,9 @@ services:
         protocol: tcp
     environment:
       TZ: Asia/Shanghai
-      # 首次部署（数据目录为空）时，PocketBase 会用它创建超级管理员。
-      # 迁移已有数据时留空即可，否则与已有 superuser 冲突。
-      # PB_ADMIN_EMAIL: ""
-      # PB_ADMIN_PASSWORD: ""
+      # 首次部署没有默认管理员：启动后打开 :8099/_/ 创建首个超管，
+      # 或执行 docker compose exec zhijian /usr/local/bin/pocketbase superuser upsert <邮箱> <密码> --dir=/pb/pb_data
+      # （PocketBase v0.40 不使用 PB_ADMIN_EMAIL / PB_ADMIN_PASSWORD 环境变量）
     volumes:
       # ★ 全部业务数据都在这里：数据库 + 上传的文件。备份/迁移都备份这个目录
       - ./data/pb_data:/pb/pb_data

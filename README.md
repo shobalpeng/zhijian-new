@@ -2,7 +2,7 @@
 
 > 两个人的生活记录本 —— 一起把日子过成值得回看的故事。
 
-情侣 / 家庭共同使用的记录应用。分「任务」「心愿」这类需要互相确认的互动项，也分「聚餐」「菜谱」「漫游」「旅行」「纪念日」这类一起沉淀的生活档案，中间用一套「心动积分」把两个人的参与串起来。
+情侣 / 家庭共同使用的记录应用。分「任务」「心愿」这类需要互相确认的互动项，也分「聚餐」「菜谱」「漫游」「旅行」「纪念日 / 生日」这类一起沉淀的生活档案，中间用一套「心动积分」把两个人的参与串起来。
 
 移动端优先，单人也能用（未配对时是个人记录模式）。
 
@@ -18,19 +18,21 @@
 | **菜谱** | 菜谱收藏 + 烹饪记录，做过几次一目了然 |
 | **漫游** | 地图足迹，记录去过的地方与瞬间 |
 | **旅行** | 目的地清单 + 每程花费统计 |
-| **纪念日** | 纪念日倒计时、在一起的天数 |
+| **纪念日** | 纪念日 / 生日两类；全局唯一置顶（首页显示已过天数）；自定义提前天数与时间的每日微信提醒 |
 | **物品** | 物品与日均成本 |
 | **待办** | 分为「两个人的」和「我自己的」两栏 |
 | **心动积分** | 完成互动项累积积分，双方都有各自的余额 |
 | **配对** | 邀请码绑定伴侣，绑定后数据互相可见 |
+| **消息推送** | 企业微信自建应用；企业配置两人共用，接收人按账号独立设置 |
 
 其他细节：
 
 - 首页聚合待办角标、纪念日倒计时、最近动态
 - 明暗主题 + 5 套配色（蓝 / 粉 / 绿 / 红 / 灰），服务端保存偏好
-- 农历支持（纪念日按农历提醒）
+- 农历支持（农历纪念日 / 生日按年换算）
+- 纪念日 / 生日微信提醒：进入提前窗口后每天提醒直到当天，可自定义提前天数、提醒时间与提醒对象，同一时刻多条合并成一条
 - 图片上传后自动生成多档缩略图，列表页加载小图、点开看原图
-- 移动端底部导航 + 桌面端自适应
+- 移动端优先（底部导航，桌面端居中限宽）+ iOS 风格界面
 
 ---
 
@@ -41,7 +43,7 @@
 | **后端 / 认证 / 存储** | PocketBase v0.40（Go 单文件，业务逻辑写在 `pb_hooks/*.pb.js`） |
 | **前端框架** | React 19 + TypeScript |
 | **构建工具** | Vite 7 |
-| **UI 组件** | shadcn/ui（@base-ui/react） |
+| **UI 组件** | shadcn/ui（@base-ui/react + radix-ui） |
 | **样式** | Tailwind CSS v4（CSS 变量驱动主题） |
 | **路由** | React Router v7 |
 | **图标** | Heroicons React |
@@ -84,13 +86,12 @@ http://<你的局域网IP>:5173/
 
 ### 4. 初始化数据库
 
-首次启动会自动创建超级管理员 `admin@zhijian.app`（初始密码见 `scripts/apply_collections.py` 里的 `ADMIN_PASSWORD`）。
+PocketBase v0.40 **没有默认管理员账号密码**，首次启动需要自己创建首个超级管理员：
 
-把集合结构同步进数据库：
+- 打开 `http://127.0.0.1:8090/_/`，按页面引导创建；或
+- 命令行创建：`./.pocketbase/pocketbase superuser upsert <邮箱> <密码>`
 
-```bash
-python scripts/apply_collections.py http://127.0.0.1:8090
-```
+集合、字段（包括 `users` 的扩展字段 `username` / `invite_code` / `paired_user` / `is_admin`、索引与访问规则）由启动钩子 `pb_hooks/auto_migrate.pb.js` 自动创建和同步，**不需要再手动跑建表脚本**。首次启动日志里会看到 `[auto_migrate] 新建集合 …`，之后只有迁移 JSON 变化时才会再次同步。
 
 ### 5. 配对
 
@@ -104,8 +105,7 @@ python scripts/apply_collections.py http://127.0.0.1:8090
 | `npm run build` | 类型检查 + 生产构建 |
 | `npm run preview` | 预览生产构建 |
 | `npm run lint` | ESLint |
-| `python scripts/apply_collections.py <url>` | 同步集合结构（幂等） |
-| `python scripts/warm_thumbs.py <url>` | 预生成图片缩略图（首次访问会慢时跑一次） |
+| `python scripts/warm_thumbs.py <url>` | 预生成图片缩略图（需要超管密码时用 `ZJ_ADMIN_PASSWORD` 环境变量传入） |
 
 ---
 
@@ -125,22 +125,21 @@ python scripts/apply_collections.py http://127.0.0.1:8090
 仓库已配置 `.github/workflows/docker-image.yml`：打 tag 即自动构建 **amd64 + arm64** 双架构镜像并推送到 `ghcr.io`。
 
 ```bash
-git tag v1.0.0 && git push origin main v1.0.0
+git tag v1.1.1 && git push origin v1.1.1
 ```
 
-NAS 上：
+NAS 上（`docker-compose.yml` 默认使用 GHCR 的 `:latest`，也可在同目录 `.env` 写 `ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.1.1` 固定版本）：
 
 ```bash
-docker login ghcr.io -u <GitHub用户名> -p <PAT>   # PAT 需 read:packages
-docker pull ghcr.io/<用户名>/zhijian:v1.0.0
-docker compose up -d
+docker login ghcr.io -u <GitHub用户名> -p <PAT>   # 私有包需要，PAT 需 read:packages
+docker pull ghcr.io/<用户名>/zhijian:v1.1.1
+ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.1.1 docker compose up -d
 ```
 
 ### 完整文档
 
-- [`deploy/README.md`](deploy/README.md) —— NAS 部署全流程、构建时的网络依赖、拷贝清单、常见问题
+- [`deploy/README.md`](deploy/README.md) —— NAS 部署全流程：拉取 GHCR、数据迁移、首次部署、验证、运维与常见问题
 - [`deploy/GITHUB-ACTIONS.md`](deploy/GITHUB-ACTIONS.md) —— 镜像构建与自动部署到 NAS
-- [`deploy/IMAGE-SHIP.md`](deploy/IMAGE-SHIP.md) —— 另一条镜像交付路线（`docker save` / `buildx`）
 
 ---
 
@@ -154,15 +153,19 @@ zhijianV1.1/
 │   ├── points.pb.js        #   积分余额汇总
 │   ├── pair.pb.js          #   配对 / 解绑
 │   ├── recipes.pb.js       #   烹饪统计
-│   └── users.pb.js         #   注册即建 user_settings
+│   ├── users.pb.js         #   注册即建 user_settings
+│   ├── anniversaries.pb.js #   置顶唯一性
+│   ├── anniversary_reminder.pb.js # 纪念日/生日微信提醒（每分钟检查、合并发送）
+│   ├── notify.pb.js        #   企业微信推送接口
+│   └── auto_migrate.pb.js  #   启动自动建集合/补字段
 ├── src/
 │   ├── modules/            # 业务模块（每个模块自带迁移、路由、菜单）
 │   │   ├── tasks/  wishes/  dines/  recipes/
 │   │   ├── wanders/  travel/  anniversaries/
-│   │   ├── items/  todos/  points/
+│   │   ├── items/  todos/  points/  users/  settings/
 │   │   ├── home/            #   首页聚合
 │   │   ├── pair/            #   配对页
-│   │   └── me/              #   我的（外观 / 伴侣 / 账号安全）
+│   │   └── me/              #   我的（外观 / 消息推送 / 账号安全）
 │   ├── components/
 │   │   ├── common/          # 通用组件（表单页、图片、列表件…）
 │   │   ├── interactive/     # 任务 / 心愿共用的互动项组件
@@ -170,8 +173,8 @@ zhijianV1.1/
 │   │   └── ui/              # shadcn/ui 组件
 │   ├── hooks/               # 数据 hooks（余额、待确认数、最近动态…）
 │   └── lib/                # 工具库（pocketbase、格式化、农历）
-├── scripts/                 # 维护脚本（建表、预热缩略图、验证）
-├── deploy/                  # 部署文档与脚本
+├── scripts/                 # 开发/调试/可选运维脚本（dev、缩略图预热、无头调试）
+├── deploy/                  # 部署文档
 ├── Dockerfile               # 单容器镜像（nginx + PocketBase）
 ├── docker-compose.yml       # NAS 部署用（只含 image，不构建）
 ├── docker-compose.build.yml # 本机构建用（只含 build）

@@ -1,18 +1,19 @@
-// 织间 zhijian —— 启动自动迁移（等价于 apply_collections.py 的「集合定义同步」部分）
+// 织间 zhijian —— 启动自动迁移（集合定义同步）
 //
-// 解决什么：以前升级版本如果新增了集合/字段，得手动跑一次 apply_collections.py。
-// 现在 PocketBase 每次启动都会在 onBootstrap 里检查一次：
+// PocketBase 每次启动都会在 onBootstrap 里检查一次：
 //   1. 读 src/modules/*/migrations/*.json（容器里是 /app/migrations/*.json）
 //   2. 算全部 JSON 内容的指纹，和 pb_data/auto_migrate.stamp 比对
 //   3. 指纹没变 → 直接跳过，不碰数据库
 //   4. 指纹变了 → 以 JSON 为准逐个集合处理：
-//        - 不存在 → 新建（new Collection(def)）
-//        - 已存在 → 取出实际集合对象：规则按 JSON 覆盖、缺的字段补上（已有的字段不动，避免丢数据）
+//        - 不存在 → 新建（new Collection(def)）；relation 依赖未就绪时下一轮重试
+//        - 已存在 → 规则按 JSON 覆盖；索引只增不删；字段缺失则补，
+//                   同类型非系统字段按 JSON 同步属性（不改类型、不删字段）
+//        - users（内置 auth 集合）：只补扩展字段/索引/规则，不会重建
 //   5. 全部成功才写 stamp；有失败项不写，下次启动重试
 //
 // 注意：
-//   - 只同步 JSON 里定义的集合（zj_ 前缀那些）。users 集合的扩展字段（username 等）是
-//     apply_collections.py 的特殊逻辑，不在这里 —— 那些只影响全新部署，升级不用管。
+//   - 支持 PocketBase JSVM 的全部字段构造器（text/number/bool/email/editor/json/
+//     file/relation/select/date/autodate/url/geoPoint）。
 //   - 以代码里的迁移 JSON 为准：后台手动改过的集合规则/字段，会在下次 JSON 变化时被覆盖。
 //   - menu 模块跳过：它是脚手架 demo（集合 id pbc_1234567890 的 parent 引用自己，
 //     新建时报 relation 不存在，而且本来就不在 APP_MODULES 白名单里）。
@@ -37,6 +38,8 @@ onBootstrap(function (e) {
                 case "select": return new SelectField(fd);
                 case "date": return new DateField(fd);
                 case "autodate": return new AutodateField(fd);
+                case "url": return new URLField(fd);
+                case "geoPoint": return new GeoPointField(fd);
                 default: return null;
             }
         }
@@ -117,10 +120,13 @@ onBootstrap(function (e) {
         }
         if (last === stamp) return;
 
-        // 4) 逐个应用集合定义
+        // 4) 逐个应用集合定义：多轮重试，解决 relation 目标集合尚未创建的顺序依赖
         var failCount = 0;
-        for (var d = 0; d < defs.length; d++) {
-            var def = defs[d];
+        var queue = defs.slice();
+        for (var round = 0; round < 5 && queue.length > 0; round++) {
+            var nextQueue = [];
+            for (var d = 0; d < queue.length; d++) {
+                var def = queue[d];
             try {
                 var existing = null;
                 try {
@@ -130,6 +136,11 @@ onBootstrap(function (e) {
                 }
 
                 if (!existing) {
+                    // 内置 auth 集合（users）只做扩展，缺失时不重建
+                    if (def.type === "auth" || def.name === "users") {
+                        console.log("[auto_migrate] 跳过缺失的内置集合 " + def.name);
+                        continue;
+                    }
                     // 新集合：直接按 JSON 构造
                     var col = new Collection(def);
                     $app.save(col);
@@ -152,11 +163,19 @@ onBootstrap(function (e) {
                     }
                 }
 
-                // 索引：JSON 数组整体覆盖
+                // 索引：JSON 里的补进去（合并去重；不删除已有索引，避免误删系统索引）
                 if (def.indexes !== undefined) {
                     try {
-                        if (JSON.stringify(existing.indexes || []) !== JSON.stringify(def.indexes || [])) {
-                            existing.indexes = def.indexes;
+                        var curIndexes = existing.indexes || [];
+                        var mergedIndexes = [];
+                        for (var ci = 0; ci < curIndexes.length; ci++) {
+                            if (mergedIndexes.indexOf(curIndexes[ci]) === -1) mergedIndexes.push(curIndexes[ci]);
+                        }
+                        for (var di = 0; di < (def.indexes || []).length; di++) {
+                            if (mergedIndexes.indexOf(def.indexes[di]) === -1) mergedIndexes.push(def.indexes[di]);
+                        }
+                        if (mergedIndexes.length !== curIndexes.length) {
+                            existing.indexes = mergedIndexes;
                             changed = true;
                         }
                     } catch (errIdx) {
@@ -164,8 +183,9 @@ onBootstrap(function (e) {
                     }
                 }
 
-                // 第 5 步还会补字段
+                // 字段：缺失则补；已存在且同类型则按 JSON 同步属性（不改类型、不删字段）
                 var addedFields = 0;
+                var syncedFields = 0;
                 for (var fj = 0; fj < def.fields.length; fj++) {
                     var fd = def.fields[fj];
                     if (!fd || !fd.name) continue;
@@ -181,6 +201,29 @@ onBootstrap(function (e) {
                             existing.fields.add(nf);
                             addedFields++;
                             changed = true;
+                        } else {
+                            console.log("[auto_migrate] 不支持的字段类型: " + def.name + "." + fd.name + " (" + fd.type + ")");
+                        }
+                        continue;
+                    }
+                    // 已有系统字段不动；类型变更跳过（需人工处理）
+                    if (fd.system || found.getSystem()) continue;
+                    var oldType = String(found.type());
+                    if (oldType !== String(fd.type)) {
+                        console.log(
+                            "[auto_migrate] 跳过字段类型变更 " + def.name + "." + fd.name +
+                            " (" + oldType + " -> " + fd.type + ")"
+                        );
+                        continue;
+                    }
+                    var nfSync = makeField(fd);
+                    if (nfSync) {
+                        try {
+                            existing.fields.add(nfSync);
+                            syncedFields++;
+                            changed = true;
+                        } catch (errSync) {
+                            console.log("[auto_migrate] 同步字段失败 " + def.name + "." + fd.name + ": " + String(errSync));
                         }
                     }
                 }
@@ -188,13 +231,26 @@ onBootstrap(function (e) {
                 if (changed) {
                     $app.save(existing);
                     console.log(
-                        "[auto_migrate] 更新集合 " + def.name + "（补字段 " + addedFields + "）"
+                        "[auto_migrate] 更新集合 " + def.name +
+                        "（补字段 " + addedFields + "，同步字段 " + syncedFields + "）"
                     );
                 }
-            } catch (err6) {
-                failCount++;
-                console.log("[auto_migrate] 应用失败 " + def.name + ": " + String(err6));
+                } catch (err6) {
+                    nextQueue.push(def);
+                    console.log(
+                        "[auto_migrate] 应用失败(第 " + (round + 1) + " 轮) " +
+                        def.name + ": " + String(err6)
+                    );
+                }
             }
+            queue = nextQueue;
+            if (queue.length === 0) break;
+        }
+        failCount = queue.length;
+        if (failCount > 0) {
+            var failedNames = [];
+            for (var fq = 0; fq < queue.length; fq++) failedNames.push(queue[fq].name);
+            console.log("[auto_migrate] 重试后仍失败: " + failedNames.join(", "));
         }
 
         // 5) 全成功才写标记

@@ -13,16 +13,15 @@ git push  →  GitHub Actions 构建（amd64 + arm64）→  推到 ghcr.io  → 
 ### 1. 把项目推到 GitHub 私有仓库
 
 ```bash
-cd E:/SourceCode/workbuddy/zhijian2/zhijianV1.1
+cd <项目目录>
 git init
 git add .
-git commit -m "feat: 织间 zhijian v1.0"
+git commit -m "feat: 织间 zhijian"
 git remote add origin https://github.com/<你的用户名>/<仓库名>.git
 git push -u origin main
 ```
 
-> 仓库里的 `.gitignore` 已经排除了 `deploy/offline/` 的二进制（63MB）和所有运行期数据 —— 这些**不会**进仓库。
-> 仓库里需要包含：`src/`、`public/`、`pb_hooks/`、`pb_data` 无关、`deploy/`、`Dockerfile`、两个 compose、`package*.json`。
+> 仓库里不需要放运行期数据（那在 `data/pb_data` 卷里）。
 
 ### 2. 确认 Actions 权限
 
@@ -38,8 +37,8 @@ git push -u origin main
 **方式二：打标签（推荐，配合自动部署）**
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.1
+git push origin v1.1.1
 ```
 
 ---
@@ -64,15 +63,11 @@ PAT 在 GitHub → Settings → Developer settings → Personal access tokens �
 ```bash
 cd /volume1/docker/zhijian
 
-# 1) 代码（compose 等）—— 用打包脚本给的 app 包，或直接 git clone
-tar -xzf zhijian-app.tar.gz -C /volume1/docker/zhijian
-
-# 2) 数据（数据库 + 图片，275MB）—— 只需第一次
-mkdir -p data
-tar -xzf pb_data.tar.gz -C data        # 得到 data/pb_data
-
-# 3) 拉镜像并启动
-docker pull ghcr.io/<你的用户名>/zhijian:latest
+# 1) 应用文件：只需要 docker-compose.yml（和可选 .env）；或直接 git clone 仓库
+# 2) 数据（数据库 + 图片）—— 只需第一次，拷 .pocketbase/pb_data 到 data/pb_data
+# 3) 拉镜像并启动（compose 默认用 ZJ_IMAGE，未设置时为 ghcr.io/<owner>/zhijian:latest）
+docker pull ghcr.io/<你的用户名>/zhijian:v1.1.1
+echo 'ZJ_IMAGE=ghcr.io/<你的用户名>/zhijian:v1.1.1' > .env
 docker compose up -d
 docker compose ps
 docker compose logs -f zhijian
@@ -86,7 +81,7 @@ docker compose logs -f zhijian
 
 ## 三、可选：构建完自动部署到 NAS
 
-配置好后，`git push origin v1.0.0` 会自动：构建 → 推镜像 → SSH 到 NAS → pull → 重启。
+配置好后，`git push origin v1.1.1` 会自动：构建 → 推镜像 → SSH 到 NAS → pull → 重启。
 
 ### 1. 生成 SSH 密钥对（在能 SSH 到 NAS 的机器上）
 
@@ -109,10 +104,10 @@ cat ~/.ssh/nas_deploy            # 复制私钥全文 → 存进 GitHub Secret
 ### 3. 触发
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.1.1 && git push origin v1.1.1
 ```
 
-Actions 跑完，NAS 上的容器就更新好了。
+Actions 跑完，NAS 上的容器就更新好了（自动把同目录 `.env` 的 `ZJ_IMAGE` 更新为本次镜像并重启）。
 
 ---
 
@@ -122,7 +117,7 @@ Actions 跑完，NAS 上的容器就更新好了。
 |---|---|
 | Actions 卡在拉基础镜像 | GitHub 官方 runner 访问 Docker Hub 正常；若失败可改用镜像站前缀（改 workflow 的 FROM） |
 | 构建失败在 `npm ci` | 官方 runner 用 registry.npmjs.org 很快；若你换成了自建 runner，改 build-args 里的 `NPM_REGISTRY=https://registry.npmmirror.com` |
-| 构建失败在下载 PocketBase | Actions 能访问 GitHub Releases，Dockerfile 会自动走下载分支（`deploy/offline/` 不在仓库里属正常） |
+| 构建失败在下载 PocketBase | 检查网络或 PocketBase Releases 地址；Dockerfile 在无离线文件时会联网下载 |
 | `docker pull` 报 unauthorized | 没登录 ghcr.io → `docker login ghcr.io`；或把包设为 Public |
 | `exec format error` | 不会发生：镜像含 amd64 + arm64 两种架构，Docker 自动选 |
 | NAS 上 `docker compose up` 开始构建 | 用了带 `build:` 的 compose → NAS 用 `docker-compose.yml`（无 build 段），别用 `docker-compose.build.yml` |
@@ -136,7 +131,7 @@ Actions 跑完，NAS 上的容器就更新好了。
 ```bash
 # 改完代码
 git add . && git commit -m "..."
-git tag v1.0.1 && git push origin main v1.0.1
+git tag v1.1.2 && git push origin v1.1.2
 ```
 
 Actions 自动构建 → 推镜像 → （若配了自动部署）NAS 自动更新。
@@ -145,6 +140,7 @@ Actions 自动构建 → 推镜像 → （若配了自动部署）NAS 自动更�
 
 ```bash
 cd /volume1/docker/zhijian
-docker pull ghcr.io/<你的用户名>/zhijian:v1.0.1
+docker pull ghcr.io/<你的用户名>/zhijian:v1.1.1
+echo 'ZJ_IMAGE=ghcr.io/<你的用户名>/zhijian:v1.1.1' > .env
 docker compose up -d
 ```
