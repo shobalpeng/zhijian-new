@@ -1,22 +1,23 @@
-import { useMemo, useState, lazy, Suspense } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
+  ArrowPathIcon,
   BanknotesIcon,
-  MagnifyingGlassIcon,
+  BriefcaseIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  FunnelIcon,
+  MapIcon,
   MapPinIcon,
-  PencilIcon,
   PlusIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useAuth } from '@/components/auth-provider';
 import { useCollection } from '@/hooks/use-collection';
-import { ExpenseForm, type ExpenseFormValue } from '@/components/common/expense-form';
-import { CoverImage, EmptyState, LoadMoreButton, LoadingText, PageHeader } from '@/components/common/list-parts';
-import { ExpenseGroupList, ExpenseSummary } from '@/components/common/travel-expenses';
-import { Badge } from '@/components/ui/badge';
+import { pb } from '@/lib/pocketbase';
+import { EmptyState, LoadingText, PageHeader } from '@/components/common/list-parts';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -25,591 +26,1611 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { COLLECTION_ID, formatDate, formatMoney, today } from '@/lib/format';
+import { Input } from '@/components/ui/input';
+import { formatDateTime, formatMoney, today } from '@/lib/format';
+import {
+  ExpenseSummary,
+  ExpenseTimeline,
+  TravelExpenseForm,
+  TravelTripForm,
+  TripSummary,
+} from './TravelExpenses';
+import {
+  CATEGORY_LABEL,
+  CATEGORY_OPTIONS,
+  dayOf,
+  expensesForTrip,
+  expensesInRange,
+  placeCoverMd5,
+  type ExpenseFormValue,
+  type TravelDay,
+  type TravelExpense,
+  type TravelTrip,
+  type TravelVisit,
+} from './travel-utils';
+import { MtThumb, PlaceCard, PlaceDetailDialog } from './place-parts';
 
-interface Destination {
+interface TravelPlace {
   id: string;
+  key: string;
   name: string;
-  cover_image?: string;
-  tagline?: string;
-  status: 'wishlist' | 'visited';
-  city?: string;
-  lat?: number;
-  lng?: number;
-  places_to_visit?: string;
-  itinerary_draft?: string;
-  budget_estimate?: number;
-  notes?: string;
-  visited_at?: string;
-  creator?: string;
+  kind: 'city' | 'country';
+  country_code?: string;
+  count: number;
+  cover_md5?: string;
+  custom_cover_md5?: string;
+  is_home?: boolean;
+  hidden?: boolean;
+  archived?: boolean;
 }
 
-interface Expense {
-  id: string;
-  destination: string;
-  category: string;
-  amount: number;
-  payer: 'me' | 'partner';
-  note?: string;
+interface TravelSettings {
+  baseUrl: string;
+  hasApiKey: boolean;
+  galleryIds: string;
+  homeCity: string;
+  minPhotos: number;
+  tmapKey: string;
+  lastSyncAt: string;
 }
 
-/**
- * 足迹地图按需加载：leaflet 体积不小（约 +170KB gzip），
- * 只有切到「地图」tab 时才下载，首屏不受影响。
- */
 const TravelMap = lazy(() =>
   import('@/components/common/travel-map').then((m) => ({ default: m.TravelMap })),
 );
 
-const CATEGORY_LABEL: Record<string, string> = {
-  transport: '交通',
-  accommodation: '住宿',
-  dining: '餐饮',
-  tickets: '门票',
-  shopping: '购物',
-  other: '其他',
-};
+function weekdayLabel(day: string) {
+  const d = new Date(`${day}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return '';
+  return `周${['日', '一', '二', '三', '四', '五', '六'][d.getDay()]}`;
+}
+
+function buildTripName(start: string, end: string, cities: { name: string }[]) {
+  const fmt = (s: string) => s.slice(0, 10).split('-').join('.');
+  const range = start === end ? fmt(start) : `${fmt(start)}–${fmt(end)}`;
+  const names = cities.map((c) => c.name.replace(/市$/, '')).slice(0, 4);
+  const cityText = names.length > 0 ? ` ${names.join('·')}` : '';
+  return `${range}${cityText}`.slice(0, 100);
+}
 
 export function TravelPage() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
-  const dests = useCollection<Destination>('destinations', { sort: '-created_at' });
-  const expenses = useCollection<Expense>('expenses', { sort: '-created_at' });
+  const { user, partner } = useAuth();
+  const placesCol = useCollection<TravelPlace>('travel_places', {
+    sort: '-count',
+    perPage: 200,
+  });
+  const expensesCol = useCollection<TravelExpense>('travel_expenses', {
+    sort: '-spent_at,-created_at',
+    perPage: 200,
+  });
+  const tripsCol = useCollection<TravelTrip>('travel_trips', {
+    sort: '-start_date',
+    perPage: 100,
+  });
+  const visitsCol = useCollection<TravelVisit>('travel_visits', {
+    sort: '-year',
+    perPage: 500,
+  });
 
-  const [active, setActive] = useState<Destination | null>(null);
-  const [search, setSearch] = useState('');
+  const [settings, setSettings] = useState<TravelSettings | null>(null);
+  const [settingsLoading, setSettingsLoading] = useState(true);
 
-  const keyword = search.trim().toLowerCase();
-  /** 搜索口径与 V1 一致：匹配「目的地名」或「城市」 */
-  const filtered = useMemo(() => {
-    if (!keyword) return dests.records;
-    // 搜索走全量数据，否则已加载之外的记录搜不到
-    const source = dests.allRecords.length ? dests.allRecords : dests.records;
-    return source.filter((d) =>
-      `${d.name ?? ''} ${d.city ?? ''}`.toLowerCase().includes(keyword),
-    );
-  }, [dests.records, dests.allRecords, keyword]);
-
-  const expensesByDest = useMemo(() => {
-    const map = new Map<string, Expense[]>();
-    for (const e of expenses.allRecords) {
-      const list = map.get(e.destination) ?? [];
-      list.push(e);
-      map.set(e.destination, list);
+  const [allDays, setAllDays] = useState<TravelDay[]>([]);
+  const loadDays = useCallback(async () => {
+    try {
+      const rows = await pb
+        .collection('travel_days')
+        .getFullList<TravelDay>({ sort: '-day,-count' });
+      setAllDays(rows);
+    } catch {
+      setAllDays([]);
     }
+  }, []);
+
+  useEffect(() => {
+    void loadDays();
+  }, [loadDays]);
+
+  const [activeTab, setActiveTab] = useState('map');
+  const [openYears, setOpenYears] = useState<Set<string>>(
+    () => new Set([String(new Date().getFullYear())]),
+  );
+  const [selStart, setSelStart] = useState<string | null>(null);
+  const [selEnd, setSelEnd] = useState<string | null>(null);
+  const [tripCreating, setTripCreating] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncStage, setSyncStage] = useState('');
+  const [billFilterOpen, setBillFilterOpen] = useState(false);
+  const [tripExpenseOpen, setTripExpenseOpen] = useState(false);
+  const [tripEditing, setTripEditing] = useState(false);
+  const [tripDraftName, setTripDraftName] = useState('');
+  const [tripDraftNote, setTripDraftNote] = useState('');
+  const [tripUpdateSaving, setTripUpdateSaving] = useState(false);
+
+  const loadSettings = useCallback(async () => {
+    try {
+      const data = await pb.send<TravelSettings>('/api/zhijian/travel-settings', {
+        method: 'GET',
+      });
+      setSettings({
+        baseUrl: data.baseUrl || '',
+        hasApiKey: !!data.hasApiKey,
+        galleryIds: data.galleryIds || '',
+        homeCity: data.homeCity || '',
+        minPhotos: typeof data.minPhotos === 'number' ? data.minPhotos : 10,
+        tmapKey: data.tmapKey || '',
+        lastSyncAt: data.lastSyncAt || '',
+      });
+    } catch {
+      setSettings(null);
+    } finally {
+      setSettingsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const minPhotos = settings?.minPhotos ?? 10;
+  const configured = !!settings && !!settings.baseUrl && settings.hasApiKey;
+
+  const allPlaces = placesCol.allRecords;
+  const activePlaces = useMemo(() => allPlaces.filter((p) => !p.archived), [allPlaces]);
+  const visiblePlaces = useMemo(
+    () => activePlaces.filter((p) => !p.is_home && !p.hidden && (p.count || 0) > minPhotos),
+    [activePlaces, minPhotos],
+  );
+  const hiddenPlaces = useMemo(
+    () => activePlaces.filter((p) => p.hidden),
+    [activePlaces],
+  );
+
+  const placesByKey = useMemo(
+    () => new Map(allPlaces.map((p) => [p.key, p])),
+    [allPlaces],
+  );
+
+  const visitsByPlace = useMemo(() => {
+    const map = new Map<string, TravelVisit[]>();
+    for (const v of visitsCol.allRecords) {
+      const arr = map.get(v.place_key);
+      if (arr) arr.push(v);
+      else map.set(v.place_key, [v]);
+    }
+    for (const arr of map.values()) arr.sort((a, b) => b.year - a.year);
     return map;
-  }, [expenses.allRecords]);
+  }, [visitsCol.allRecords]);
 
-  /**
-   * 「添加花费」表单的展开状态。
-   * 两处入口（详情弹窗 / 花费汇总 tab）各自独立，用 key 区分。
-   */
-  const [expenseFormKey, setExpenseFormKey] = useState<string | null>(null);
+  const cityPlaces = useMemo(
+    () => visiblePlaces.filter((p) => p.kind === 'city').sort((a, b) => b.count - a.count),
+    [visiblePlaces],
+  );
+  const countryPlaces = useMemo(
+    () => visiblePlaces.filter((p) => p.kind === 'country').sort((a, b) => b.count - a.count),
+    [visiblePlaces],
+  );
+
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const activePlace = useMemo(
+    () => (activeKey ? allPlaces.find((p) => p.key === activeKey) ?? null : null),
+    [activeKey, allPlaces],
+  );
+
+  const [billFormOpen, setBillFormOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<TravelExpense | null>(null);
   const [expenseSaving, setExpenseSaving] = useState(false);
+  const [expenseToDelete, setExpenseToDelete] = useState<TravelExpense | null>(null);
+  const [expenseDeleting, setExpenseDeleting] = useState(false);
+  const [tripEditingExpense, setTripEditingExpense] = useState<TravelExpense | null>(null);
+  const [filterCategory, setFilterCategory] = useState('all');
+  const [filterCity, setFilterCity] = useState('all');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
+  const [tripFormOpen, setTripFormOpen] = useState(false);
+  const [tripSaving, setTripSaving] = useState(false);
+  const [activeTripId, setActiveTripId] = useState<string | null>(null);
+  const activeTrip = useMemo(
+    () => (activeTripId ? tripsCol.allRecords.find((t) => t.id === activeTripId) ?? null : null),
+    [activeTripId, tripsCol.allRecords],
+  );
 
-  /**
-   * 写入一笔花费。
-   *
-   * payer 在数据库里以「目的地创建者」为参照（me = 创建者付）。
-   * 表单里是相对当前用户的「我/Ta」，所以非创建者填写时要互换，否则结算方向会反。
-   */
-  const createExpense = async (value: ExpenseFormValue) => {
-    const target = dests.allRecords.find((d) => d.id === value.destination);
-    if (!target) {
-      toast.error('没有选择目的地');
+  useEffect(() => {
+    if (tripExpenseOpen || tripEditingExpense) {
+      const el = document.querySelector('[data-slot="dialog-content"]');
+      if (el) el.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [tripExpenseOpen, tripEditingExpense]);
+
+  const allExpenses = expensesCol.allRecords;
+  const allTrips = tripsCol.allRecords;
+
+  const expenseToInitial = (expense: TravelExpense): Partial<ExpenseFormValue> => ({
+    spent_at: dayOf(expense.spent_at),
+    city_name: expense.city_name,
+    category: expense.category,
+    amount: Number(expense.amount) || 0,
+    payer: expense.paid_by === user?.id ? 'me' : 'partner',
+    note: expense.note || '',
+  });
+
+  const timelineDays = useMemo(
+    () =>
+      allDays.filter((d) => {
+        const p = placesByKey.get(d.place_key);
+        if (!p) return true;
+        if (p.hidden || p.archived) return false;
+        return (p.count || 0) > minPhotos;
+      }),
+    [allDays, placesByKey, minPhotos],
+  );
+
+  const dayGroups = useMemo(() => {
+    const map = new Map<string, TravelDay[]>();
+    for (const d of timelineDays) {
+      const arr = map.get(d.day);
+      if (arr) arr.push(d);
+      else map.set(d.day, [d]);
+    }
+    const list = Array.from(map.entries()).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+    for (const [, items] of list) items.sort((a, b) => b.count - a.count);
+    return list;
+  }, [timelineDays]);
+
+  const dayMonths = useMemo(() => {
+    const months: { key: string; days: [string, TravelDay[]][] }[] = [];
+    for (const [day, items] of dayGroups) {
+      const mk = day.slice(0, 7);
+      const last = months[months.length - 1];
+      if (last && last.key === mk) last.days.push([day, items]);
+      else months.push({ key: mk, days: [[day, items]] });
+    }
+    return months;
+  }, [dayGroups]);
+
+  const yearGroups = useMemo(() => {
+    const years: { year: string; months: { key: string; days: [string, TravelDay[]][] }[] }[] = [];
+    for (const month of dayMonths) {
+      const y = month.key.slice(0, 4);
+      const last = years[years.length - 1];
+      if (last && last.year === y) last.months.push(month);
+      else years.push({ year: y, months: [month] });
+    }
+    return years;
+  }, [dayMonths]);
+
+  const toggleYear = (year: string) => {
+    setOpenYears((prev) => {
+      const next = new Set(prev);
+      if (next.has(year)) next.delete(year);
+      else next.add(year);
+      return next;
+    });
+  };
+
+  const selectedRange = useMemo(() => {
+    if (!selStart) return null;
+    const end = selEnd ?? selStart;
+    const startTime = new Date(`${selStart}T00:00:00`).getTime();
+    const endTime = new Date(`${end}T00:00:00`).getTime();
+    const calendarDays =
+      Number.isFinite(startTime) && Number.isFinite(endTime)
+        ? Math.max(1, Math.round((endTime - startTime) / 86400000) + 1)
+        : 1;
+    const cityMap = new Map<string, number>();
+    let photos = 0;
+    for (const d of timelineDays) {
+      if (d.day < selStart || d.day > end) continue;
+      cityMap.set(d.place_name, (cityMap.get(d.place_name) ?? 0) + (Number(d.count) || 0));
+      photos += Number(d.count) || 0;
+    }
+    const cities = Array.from(cityMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+    const expenses = expensesInRange(allExpenses, selStart, end);
+    const expenseTotal = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    return { start: selStart, end, days: calendarDays, cities, photos, expenseCount: expenses.length, expenseTotal };
+  }, [selStart, selEnd, timelineDays, allExpenses]);
+
+  const ensureYearsOpen = (start: string, end: string) => {
+    const y1 = start.slice(0, 4);
+    const y2 = end.slice(0, 4);
+    const yearsToOpen: string[] = [];
+    for (const yg of yearGroups) {
+      if (yg.year >= y1 && yg.year <= y2) yearsToOpen.push(yg.year);
+    }
+    if (yearsToOpen.length === 0) return;
+    setOpenYears((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const y of yearsToOpen) {
+        if (!next.has(y)) {
+          next.add(y);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  };
+
+  const selectDay = (day: string) => {
+    if (!selStart) {
+      setSelStart(day);
+      setSelEnd(null);
+      ensureYearsOpen(day, day);
       return;
     }
-
-    let payer = value.payer;
-    if (target.creator !== user?.id) {
-      payer = payer === 'me' ? 'partner' : 'me';
+    if (selEnd) {
+      setSelStart(day);
+      setSelEnd(null);
+      ensureYearsOpen(day, day);
+      return;
     }
+    if (day === selStart) {
+      setSelStart(null);
+      setSelEnd(null);
+      return;
+    }
+    const nextStart = day < selStart ? day : selStart;
+    const nextEnd = day < selStart ? selStart : day;
+    setSelStart(nextStart);
+    setSelEnd(nextEnd);
+    ensureYearsOpen(nextStart, nextEnd);
+  };
 
-    setExpenseSaving(true);
+  const clearSelection = () => {
+    setSelStart(null);
+    setSelEnd(null);
+  };
+
+  const cityOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const p of activePlaces) {
+      if (!p.is_home) names.add(p.name);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }, [activePlaces]);
+
+  const activeTripExpenseInfo = useMemo(() => {
+    if (!activeTrip) {
+      return {
+        minDate: '',
+        maxDate: '',
+        defaultDate: '',
+        defaultCity: '',
+        tripCities: [] as string[],
+        cityOptions: [] as string[],
+      };
+    }
+    const start = activeTrip.start_date.slice(0, 10);
+    const end = activeTrip.end_date.slice(0, 10);
+    const now = today();
+    const defaultDate = now >= start && now <= end ? now : start;
+    const excluded = new Set(
+      (activeTrip.excluded_place_keys || '')
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean),
+    );
+    const cityMap = new Map<string, { name: string; count: number }>();
+    for (const d of timelineDays) {
+      if (d.day < start || d.day > end || excluded.has(d.place_key)) continue;
+      const cur = cityMap.get(d.place_key);
+      if (cur) cur.count += Number(d.count) || 0;
+      else cityMap.set(d.place_key, { name: d.place_name, count: Number(d.count) || 0 });
+    }
+    const tripCities = Array.from(cityMap.values())
+      .sort((a, b) => b.count - a.count)
+      .map((c) => c.name);
+    return {
+      minDate: start,
+      maxDate: end,
+      defaultDate,
+      defaultCity: tripCities[0] || '',
+      tripCities,
+      cityOptions: Array.from(new Set([...tripCities, ...cityOptions])),
+    };
+  }, [activeTrip, timelineDays, cityOptions]);
+
+  const hidePlace = async (place: TravelPlace) => {
     try {
-      await expenses.create({
-        destination: target.id,
-        category: value.category,
-        amount: value.amount,
-        payer,
-        note: value.note,
+      await pb.send('/api/zhijian/travel-place-hidden', {
+        method: 'POST',
+        body: { key: place.key, hidden: true },
       });
-      toast.success('已记录');
-      setExpenseFormKey(null);
+      setActiveKey(null);
+      await placesCol.reload();
+      toast.success(`已隐藏「${place.name}」，可在足迹页底部恢复`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '添加失败');
-    } finally {
-      setExpenseSaving(false);
+      toast.error(err instanceof Error ? err.message : '隐藏失败');
     }
   };
 
-  const removeExpense = async (id: string) => {
+  const unhidePlace = async (place: TravelPlace) => {
     try {
-      await expenses.remove(id);
-      toast.success('已删除');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '删除失败');
-    }
-  };
-
-  const remove = async (d: Destination) => {
-    try {
-      await dests.remove(d.id);
-      setActive(null);
-      toast.success('已删除');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '删除失败');
-    }
-  };
-
-  const markVisited = async (d: Destination) => {
-    try {
-      // 用本地日期，避免 toISOString() 的 UTC 偏移导致日期差一天
-      await dests.update(d.id, { status: 'visited', visited_at: today() });
-      setActive(null);
-      toast.success('已标记为去过');
+      await pb.send('/api/zhijian/travel-place-hidden', {
+        method: 'POST',
+        body: { key: place.key, hidden: false },
+      });
+      await placesCol.reload();
+      toast.success(`已恢复「${place.name}」`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '操作失败');
     }
   };
 
-  const visitedDests = dests.allRecords.filter((d) => d.status === 'visited');
+  const setPlaceCover = async (placeKey: string, md5: string) => {
+    try {
+      await pb.send('/api/zhijian/travel-place-cover', {
+        method: 'POST',
+        body: { key: placeKey, md5 },
+      });
+      await placesCol.reload();
+      toast.success(md5 ? '已设为封面' : '已恢复默认封面');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '设置封面失败');
+    }
+  };
+
+  const buildExpensePayload = (value: ExpenseFormValue, tripId?: string) => {
+    if (!user) return null;
+    if (value.payer === 'partner' && !partner) {
+      toast.error('还没有绑定伴侣');
+      return null;
+    }
+    const paidBy = value.payer === 'partner' && partner ? partner.id : user.id;
+    const firstCityName = value.city_name.split('、')[0]?.trim() || '';
+    const matched = allPlaces.find((p) => p.name === firstCityName);
+    const payload: Record<string, unknown> = {
+      spent_at: value.spent_at,
+      city_key: matched?.key || '',
+      city_name: value.city_name,
+      category: value.category,
+      amount: value.amount,
+      paid_by: paidBy,
+      note: value.note,
+    };
+    if (tripId) payload.trip_id = tripId;
+    return payload;
+  };
+
+  const createExpense = async (value: ExpenseFormValue, tripId?: string) => {
+    const payload = buildExpensePayload(value, tripId);
+    if (!payload) return;
+    setExpenseSaving(true);
+    try {
+      await expensesCol.create(payload);
+      toast.success('已记录');
+      if (tripId) {
+        setTripExpenseOpen(false);
+      } else {
+        setBillFormOpen(false);
+        setEditingExpense(null);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '记录失败');
+    } finally {
+      setExpenseSaving(false);
+    }
+  };
+
+  const updateExpense = async (id: string, value: ExpenseFormValue, tripId?: string) => {
+    const payload = buildExpensePayload(value, tripId);
+    if (!payload) return;
+    setExpenseSaving(true);
+    try {
+      await expensesCol.update(id, payload);
+      toast.success('已保存修改');
+      if (tripId) {
+        setTripExpenseOpen(false);
+        setTripEditingExpense(null);
+      } else {
+        setBillFormOpen(false);
+        setEditingExpense(null);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setExpenseSaving(false);
+    }
+  };
+
+  const confirmDeleteExpense = async () => {
+    if (!expenseToDelete) return;
+    const id = expenseToDelete.id;
+    setExpenseDeleting(true);
+    try {
+      await expensesCol.remove(id);
+      toast.success('已删除');
+      if (tripEditingExpense?.id === id) setTripEditingExpense(null);
+      if (editingExpense?.id === id) {
+        setBillFormOpen(false);
+        setEditingExpense(null);
+      }
+      setExpenseToDelete(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setExpenseDeleting(false);
+    }
+  };
+
+  const createTrip = async (value: {
+    name: string;
+    start_date: string;
+    end_date: string;
+    note: string;
+  }) => {
+    setTripSaving(true);
+    try {
+      await tripsCol.create({
+        name: value.name,
+        start_date: value.start_date,
+        end_date: value.end_date,
+        note: value.note,
+        creator: user?.id || '',
+      });
+      toast.success('行程已保存');
+      setTripFormOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setTripSaving(false);
+    }
+  };
+
+  const removeTrip = async (trip: TravelTrip) => {
+    try {
+      await tripsCol.remove(trip.id);
+      if (activeTripId === trip.id) setActiveTripId(null);
+      toast.success('行程已删除（花费记录保留）');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '删除失败');
+    }
+  };
+
+  const createTripFromRange = async () => {
+    if (!selectedRange) return;
+    setTripCreating(true);
+    try {
+      const created = (await tripsCol.create({
+        name: buildTripName(selectedRange.start, selectedRange.end, selectedRange.cities),
+        start_date: selectedRange.start,
+        end_date: selectedRange.end,
+        note: '',
+        creator: user?.id || '',
+      })) as unknown as TravelTrip;
+      clearSelection();
+      setTripEditing(false);
+      setTripExpenseOpen(false);
+      setTripEditingExpense(null);
+      setActiveTab('trips');
+      setActiveTripId(created.id);
+      toast.success('已生成行程，可继续编辑名称');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '生成失败');
+    } finally {
+      setTripCreating(false);
+    }
+  };
+
+  const saveTripEdit = async () => {
+    if (!activeTrip) return;
+    const name = tripDraftName.trim();
+    if (!name) {
+      toast.error('请填写行程名称');
+      return;
+    }
+    setTripUpdateSaving(true);
+    try {
+      await tripsCol.update(activeTrip.id, { name, note: tripDraftNote.trim() });
+      setTripEditing(false);
+      toast.success('行程已更新');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setTripUpdateSaving(false);
+    }
+  };
+
+  const updateTripExcluded = async (keys: string[]) => {
+    if (!activeTrip) return;
+    try {
+      await tripsCol.update(activeTrip.id, { excluded_place_keys: keys.join(',') });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '保存失败');
+    }
+  };
+
+  const expenseCityOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const e of allExpenses) {
+      for (const part of e.city_name.split('、')) {
+        const v = part.trim();
+        if (v) names.add(v);
+      }
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }, [allExpenses]);
+
+  const filteredExpenses = useMemo(() => {
+    return allExpenses.filter((e) => {
+      if (filterCategory !== 'all' && e.category !== filterCategory) return false;
+      if (
+        filterCity !== 'all' &&
+        !e.city_name
+          .split('、')
+          .map((x) => x.trim())
+          .includes(filterCity)
+      ) {
+        return false;
+      }
+      const d = dayOf(e.spent_at);
+      if (filterFrom && d < filterFrom) return false;
+      if (filterTo && d > filterTo) return false;
+      return true;
+    });
+  }, [allExpenses, filterCategory, filterCity, filterFrom, filterTo]);
+
+  const hasExpenseFilter =
+    filterCategory !== 'all' || filterCity !== 'all' || !!filterFrom || !!filterTo;
+
+  const filteredExpenseTotal = useMemo(
+    () => filteredExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0),
+    [filteredExpenses],
+  );
+
+  const byCityAll = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of filteredExpenses) {
+      map.set(e.city_name, (map.get(e.city_name) ?? 0) + (Number(e.amount) || 0));
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [filteredExpenses]);
+
+  const clearExpenseFilters = () => {
+    setFilterCategory('all');
+    setFilterCity('all');
+    setFilterFrom('');
+    setFilterTo('');
+  };
+
+  const syncNow = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    setSyncStage('');
+    const poll = async () => {
+      try {
+        const st = await pb.send<{ ok: boolean; stage: string; current: number; total: number }>(
+          '/api/zhijian/travel-sync-status',
+          { method: 'GET' },
+        );
+        if (st.stage === 'places') {
+          setSyncStage(
+            st.total > 0 ? `正在同步地点（${st.current}/${st.total}）…` : '正在同步地点列表…',
+          );
+        } else if (st.stage === 'timeline') {
+          setSyncStage(`正在同步足迹明细（${st.current}/${st.total}）…`);
+        }
+      } catch {
+        /* 进度拉取失败不影响同步 */
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 500);
+    try {
+      const res = await pb.send<{
+        ok: boolean;
+        total: number;
+        cities: number;
+        countries: number;
+        years?: number;
+        yearsFailed?: number;
+        days?: number;
+      }>('/api/zhijian/travel-sync', { method: 'POST' });
+      await placesCol.reload();
+      await visitsCol.reload();
+      await loadDays();
+      await loadSettings();
+      const yearText =
+        typeof res.years === 'number' && res.years > 0 ? ` · ${res.years} 条年份` : '';
+      toast.success(`已同步 ${res.total} 个地点（城市 ${res.cities} · 国家 ${res.countries}${yearText}）`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '同步失败');
+    } finally {
+      window.clearInterval(timer);
+      setSyncStage('');
+      setSyncing(false);
+    }
+  };
+
+  if (settingsLoading && placesCol.loading) {
+    return (
+      <div className="space-y-4 pb-4">
+        <PageHeader title="旅游" />
+        <LoadingText rows={2} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 pb-4">
       <PageHeader
         title="旅游"
         subtitle={
-          keyword
-            ? `共 ${filtered.length} 个目的地（筛选自 ${dests.allRecords.length} 个）`
-            : `共 ${dests.allRecords.length} 个目的地`
-        }
-        action={
-          <Button asChild className="rounded-xl">
-            <Link to="/travel/new">新增</Link>
-          </Button>
+          configured
+            ? `去过 ${cityPlaces.length} 个城市 · ${countryPlaces.length} 个国家`
+            : '从 MT Photos 同步旅行足迹'
         }
       />
 
-      {/* 搜索：匹配目的地名或城市 */}
-      <div className="relative">
-        <MagnifyingGlassIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="搜索目的地或城市..."
-          className="pl-9"
-          aria-label="搜索目的地"
-        />
-      </div>
-
-      {dests.loading && dests.records.length === 0 ? (
-        <LoadingText />
-      ) : (
-        <Tabs defaultValue="wishlist">
-          <TabsList className="grid w-full grid-cols-4 rounded-xl">
-            <TabsTrigger value="wishlist" className="rounded-lg">
-              想去 {dests.allRecords.filter((d) => d.status === 'wishlist').length}
-            </TabsTrigger>
-            <TabsTrigger value="visited" className="rounded-lg">
-              去过 {visitedDests.length}
-            </TabsTrigger>
-            <TabsTrigger value="map" className="rounded-lg">
-              地图
-            </TabsTrigger>
-            <TabsTrigger value="expenses" className="rounded-lg">
-              花费
-            </TabsTrigger>
-          </TabsList>
-
-          {(['wishlist', 'visited'] as const).map((status) => {
-            const rows = filtered.filter((d) => d.status === status);
-            return (
-              <TabsContent key={status} value={status} className="space-y-3 pt-2">
-                {rows.length === 0 ? (
-                  <EmptyState
-                    text={
-                      keyword
-                        ? status === 'wishlist'
-                          ? '没有找到匹配的目的地'
-                          : '没有找到匹配的目的地'
-                        : status === 'wishlist'
-                          ? '还没有想去的地方'
-                          : '还没有去过的地方'
-                    }
-                  />
-                ) : (
-                  rows.map((d) => {
-                    const list = expensesByDest.get(d.id) ?? [];
-                    const total = list.reduce((s, e) => s + (e.amount || 0), 0);
-                    return (
-                      <Card
-                        key={d.id}
-                        className="cursor-pointer rounded-2xl"
-                        onClick={() => setActive(d)}
-                      >
-                        <CardContent className="space-y-3 pt-4">
-                          <CoverImage
-                            collectionId={COLLECTION_ID.destinations}
-                            recordId={d.id}
-                            file={d.cover_image}
-                            className="h-32 w-full"
-                          />
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <p className="truncate font-medium">{d.name}</p>
-                              <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                                {d.city && (
-                                  <>
-                                    <MapPinIcon className="h-3.5 w-3.5" />
-                                    {d.city}
-                                  </>
-                                )}
-                                {d.visited_at && ` · ${formatDate(d.visited_at)}`}
-                              </p>
-                              {d.tagline && (
-                                <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{d.tagline}</p>
-                              )}
-                            </div>
-                            <div className="shrink-0 text-right">
-                              {total > 0 && (
-                                <p className="flex items-center gap-1 text-sm font-semibold text-primary">
-                                  <BanknotesIcon className="h-4 w-4" />
-                                  {formatMoney(total)}
-                                </p>
-                              )}
-                              {d.budget_estimate ? (
-                                <p className="text-xs text-muted-foreground">预算 {formatMoney(d.budget_estimate)}</p>
-                              ) : null}
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    );
-                  })
-                )}
-              </TabsContent>
-            );
-          })}
-
-          <TabsContent value="map" className="space-y-4 pt-2">
-            <Suspense fallback={<LoadingText />}>
-              <TravelMap
-                destinations={dests.allRecords}
-                onSelect={(id) => {
-                  const hit = dests.allRecords.find((d) => d.id === id);
-                  if (hit) setActive(hit);
-                }}
-              />
-            </Suspense>
-
-            {/* 地图下方补「已去过的目的地」列表（对齐 V1） */}
-            {visitedDests.length > 0 && (
-              <div className="space-y-2">
-                <h3 className="text-sm font-medium text-muted-foreground">已去过的目的地</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  {visitedDests.map((d) => (
-                    <Card
-                      key={d.id}
-                      className="cursor-pointer rounded-2xl"
-                      onClick={() => setActive(d)}
-                    >
-                      <CardContent className="space-y-2 p-3">
-                        <CoverImage
-                          collectionId={COLLECTION_ID.destinations}
-                          recordId={d.id}
-                          file={d.cover_image}
-                          className="h-24 w-full"
-                        />
-                        <p className="truncate text-sm font-medium">{d.name}</p>
-                        {d.city && (
-                          <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                            <MapPinIcon className="h-3 w-3" />
-                            {d.city}
-                          </p>
-                        )}
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              </div>
-            )}
-          </TabsContent>
-
-          {/* 花费汇总（对齐 V1 的 ExpenseSummary + ExpenseList） */}
-          <TabsContent value="expenses" className="space-y-3 pt-2">
-            {/* 添加花费：内联表单（同 V1，一次填完）。
-                空状态时也要有入口，否则一条花费都记不进来。 */}
-            {expenseFormKey === 'global' ? (
-              <ExpenseForm
-                destinations={dests.allRecords}
-                onSubmit={createExpense}
-                onCancel={() => setExpenseFormKey(null)}
-                submitting={expenseSaving}
-                submitLabel="记录"
-              />
-            ) : (
-              <Button
-                variant="outline"
-                className="w-full rounded-xl"
-                onClick={() => setExpenseFormKey('global')}
-              >
-                <PlusIcon className="mr-1 h-4 w-4" />
-                添加花费
-              </Button>
-            )}
-
-            {expenses.allRecords.length === 0 ? (
-              <EmptyState text="还没有花费记录" />
-            ) : (
-              <>
-                <ExpenseSummary
-                  expenses={expenses.allRecords}
-                  destinations={dests.allRecords}
-                  currentUserId={user?.id}
-                />
-
-                <ExpenseGroupList
-                  expenses={expenses.allRecords}
-                  destinations={dests.allRecords}
-                  currentUserId={user?.id}
-                  onRemove={(id) => void removeExpense(id)}
-                />
-              </>
-            )}
-          </TabsContent>
-        </Tabs>
-
+      {!configured && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-card p-4">
+          <p className="text-sm text-muted-foreground">
+            还没有配置 MT Photos，配置后自动读取你去过的城市。
+          </p>
+          <Button asChild className="shrink-0 rounded-xl">
+            <Link to="/me/travel">去配置</Link>
+          </Button>
+        </div>
       )}
 
-      {/* 详情 + 花费 */}
-      <Dialog open={!!active} onOpenChange={(v) => !v && setActive(null)}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
-          {active && (
-            <DestinationDetail
-              dest={active}
-              expenses={expensesByDest.get(active.id) ?? []}
-              isCreator={active.creator === user?.id}
-              onEdit={() => {
-                setActive(null);
-                navigate(`/travel/${active.id}/edit`);
-              }}
-              onDelete={() => void remove(active)}
-              onMarkVisited={() => void markVisited(active)}
-              onAddExpense={() => setExpenseFormKey('detail')}
-              onRemoveExpense={removeExpense}
-              expenseForm={
-                expenseFormKey === 'detail' ? (
-                  <ExpenseForm
-                    destinations={dests.allRecords}
-                    fixedDestinationId={active.id}
-                    onSubmit={createExpense}
-                    onCancel={() => setExpenseFormKey(null)}
-                    submitting={expenseSaving}
-                    submitLabel="记录"
-                  />
-                ) : null
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="grid w-full grid-cols-5 rounded-xl">
+          <TabsTrigger value="map" className="gap-1 rounded-lg px-1 text-xs sm:text-sm">
+            <MapIcon className="h-3.5 w-3.5" />
+            地图
+          </TabsTrigger>
+          <TabsTrigger value="places" className="gap-1 rounded-lg px-1 text-xs sm:text-sm">
+            <MapPinIcon className="h-3.5 w-3.5" />
+            足迹
+          </TabsTrigger>
+          <TabsTrigger value="timeline" className="gap-1 rounded-lg px-1 text-xs sm:text-sm">
+            <ClockIcon className="h-3.5 w-3.5" />
+            时间线
+          </TabsTrigger>
+          <TabsTrigger value="expenses" className="gap-1 rounded-lg px-1 text-xs sm:text-sm">
+            <BanknotesIcon className="h-3.5 w-3.5" />
+            账单
+          </TabsTrigger>
+          <TabsTrigger value="trips" className="gap-1 rounded-lg px-1 text-xs sm:text-sm">
+            <BriefcaseIcon className="h-3.5 w-3.5" />
+            行程
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="map" className="space-y-3 pt-2">
+          {!configured ? (
+            <EmptyState text="配置 MT Photos 并同步后，这里会显示你去过的城市" />
+          ) : (
+            <>
+              <Suspense fallback={<LoadingText rows={3} />}>
+                <TravelMap
+                  places={visiblePlaces}
+                  tmapKey={settings?.tmapKey || ''}
+                  onSelect={(key) => setActiveKey(key)}
+                />
+              </Suspense>
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  {settings?.lastSyncAt
+                    ? `上次同步：${formatDateTime(settings.lastSyncAt)}`
+                    : '还没有同步记录'}
+                </span>
+                <button
+                  type="button"
+                  disabled={syncing}
+                  className="inline-flex items-center gap-1 text-primary disabled:opacity-50"
+                  onClick={() => void syncNow()}
+                >
+                  <ArrowPathIcon className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                  {syncing ? '同步中…' : '立即同步'}
+                </button>
+              </div>
+              {syncing && syncStage && (
+                <p className="rounded-xl bg-card px-3 py-2 text-xs text-muted-foreground">
+                  {syncStage}
+                </p>
+              )}
+            </>
+          )}
+        </TabsContent>
+
+        <TabsContent value="places" className="space-y-4 pt-2">
+          {visiblePlaces.length === 0 ? (
+            <EmptyState
+              text={configured ? '还没有符合条件的地点' : '还没有同步足迹'}
+              hint={
+                configured
+                  ? `照片数需大于 ${minPhotos} 张，可在「照片足迹」设置里调整`
+                  : '到「我的 → 照片足迹」配置并同步'
               }
             />
+          ) : (
+            <>
+              {cityPlaces.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="px-1 text-xs font-medium text-muted-foreground">
+                    国内城市（{cityPlaces.length}）
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2">
+                    {cityPlaces.map((p) => (
+                      <PlaceCard
+                        key={p.key}
+                        place={p}
+                        visitCount={visitsByPlace.get(p.key)?.length ?? 0}
+                        onSelect={() => setActiveKey(p.key)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {countryPlaces.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="px-1 text-xs font-medium text-muted-foreground">
+                    国外国家（{countryPlaces.length}）
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2">
+                    {countryPlaces.map((p) => (
+                      <PlaceCard
+                        key={p.key}
+                        place={p}
+                        visitCount={visitsByPlace.get(p.key)?.length ?? 0}
+                        onSelect={() => setActiveKey(p.key)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {hiddenPlaces.length > 0 && (
+            <details className="rounded-2xl bg-card p-3">
+              <summary className="cursor-pointer text-xs text-muted-foreground">
+                已隐藏 {hiddenPlaces.length} 个地点
+              </summary>
+              <div className="mt-2 space-y-1">
+                {hiddenPlaces.map((p) => (
+                  <div key={p.key} className="flex items-center justify-between gap-2 py-1 text-sm">
+                    <span className="truncate">{p.name}</span>
+                    <button
+                      type="button"
+                      className="shrink-0 text-xs text-primary"
+                      onClick={() => void unhidePlace(p)}
+                    >
+                      恢复
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </TabsContent>
+
+        <TabsContent value="timeline" className="space-y-3 pt-2">
+          {timelineDays.length === 0 ? (
+            <EmptyState
+              text={configured ? '还没有足迹时间线' : '还没有同步足迹'}
+              hint={
+                configured
+                  ? '点一次「立即同步」后，会按天显示你在哪个城市（常驻城市不显示）'
+                  : '到「我的 → 照片足迹」配置并同步'
+              }
+            />
+          ) : (
+            <>
+              {selectedRange ? (
+                <div className="space-y-3 rounded-2xl bg-card p-4 ring-1 ring-primary/20">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs text-muted-foreground">
+                        {selectedRange.start === selectedRange.end ? '单日行程' : '已选时间段'}
+                      </p>
+                      <p className="mt-0.5 text-sm font-medium">
+                        {selectedRange.start}
+                        {selectedRange.end !== selectedRange.start ? ` ~ ${selectedRange.end}` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[11px] text-muted-foreground"
+                      onClick={clearSelection}
+                    >
+                      清除
+                    </button>
+                  </div>
+                  {selectedRange.cities.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedRange.cities.map((c) => (
+                        <span
+                          key={c.name}
+                          className="rounded-full bg-muted px-2 py-0.5 text-xs"
+                        >
+                          {c.name} · {c.count} 张
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    共 {selectedRange.days} 天 · {selectedRange.cities.length} 个城市 ·{' '}
+                    {selectedRange.photos} 张照片
+                    {selectedRange.expenseCount > 0
+                      ? ` · 花费 ${formatMoney(selectedRange.expenseTotal)}`
+                      : ''}
+                  </p>
+                  <Button
+                    className="w-full rounded-xl"
+                    onClick={() => void createTripFromRange()}
+                    disabled={tripCreating}
+                  >
+                    {tripCreating ? '生成中…' : '生成行程'}
+                  </Button>
+                  {!selEnd && (
+                    <p className="text-[11px] text-muted-foreground">
+                      再点一天设为结束日期；直接点「生成行程」就是单日行程
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="flex items-center gap-2 rounded-2xl bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />
+                  点一天作为开始，再点一天作为结束，可生成一段行程。
+                </p>
+              )}
+
+              {yearGroups.map((yearGroup) => {
+                const open = openYears.has(yearGroup.year);
+                const dayCount = yearGroup.months.reduce((s, m) => s + m.days.length, 0);
+                const cityCount = new Set(
+                  yearGroup.months.flatMap((m) =>
+                    m.days.flatMap(([, items]) => items.map((d) => d.place_key)),
+                  ),
+                ).size;
+                return (
+                  <div key={yearGroup.year} className="space-y-3">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => toggleYear(yearGroup.year)}
+                      className="flex w-full items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3.5 text-left transition-colors active:bg-muted/50"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-base font-semibold tracking-tight">
+                          {yearGroup.year} 年
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                          {dayCount} 天 · {cityCount} 个城市
+                        </span>
+                      </span>
+                      <span
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-transform ${
+                          open ? 'rotate-90' : ''
+                        }`}
+                      >
+                        <ChevronRightIcon className="h-4 w-4" />
+                      </span>
+                    </button>
+                    {open && (
+                      <div className="space-y-4">
+                        {yearGroup.months.map((month) => (
+                          <div key={month.key} className="space-y-2">
+                            <h3 className="flex items-center gap-2 px-1">
+                              <span className="text-[11px] font-medium text-muted-foreground">
+                                {Number(month.key.slice(5, 7))} 月
+                              </span>
+                              <span className="h-px flex-1 bg-border/70" />
+                            </h3>
+                            <div className="relative space-y-2 pl-6">
+                              <span className="absolute bottom-4 left-[5px] top-4 w-px bg-border/70" />
+                              {month.days.map(([day, items]) => {
+                                const rangeEndDay = selEnd ?? selStart;
+                                const active =
+                                  !!selStart &&
+                                  rangeEndDay !== null &&
+                                  day >= selStart &&
+                                  day <= rangeEndDay;
+                                const isStart = !!selStart && day === selStart;
+                                const isEnd = !!rangeEndDay && day === rangeEndDay;
+                                const endpointLabel =
+                                  isStart && isEnd
+                                    ? '单日'
+                                    : isStart
+                                      ? '起'
+                                      : isEnd
+                                        ? '止'
+                                        : '';
+                                return (
+                                  <div key={day} className="relative">
+                                    <span
+                                      className={`absolute left-[-23px] top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 ${
+                                        active
+                                          ? 'border-primary bg-primary'
+                                          : 'border-border bg-card'
+                                      } ${
+                                        (isStart || isEnd) && active
+                                          ? 'ring-4 ring-primary/15'
+                                          : ''
+                                      }`}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => selectDay(day)}
+                                      className={`flex w-full items-center gap-3 rounded-2xl p-2.5 text-left transition-colors ${
+                                        active
+                                          ? 'bg-card ring-1 ring-inset ring-primary/30'
+                                          : 'bg-card active:bg-muted/50'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`flex w-11 shrink-0 flex-col items-center rounded-xl py-1.5 ${
+                                          active
+                                            ? 'bg-primary text-primary-foreground'
+                                            : 'bg-muted/70 text-foreground'
+                                        }`}
+                                      >
+                                        <span className="text-sm font-semibold leading-none">
+                                          {day.slice(5)}
+                                        </span>
+                                        <span
+                                          className={`mt-1 text-[10px] leading-none ${
+                                            active
+                                              ? 'text-primary-foreground/80'
+                                              : 'text-muted-foreground'
+                                          }`}
+                                        >
+                                          {weekdayLabel(day)}
+                                        </span>
+                                        {endpointLabel && (
+                                          <span className="mt-1 rounded-full bg-primary-foreground/20 px-1.5 text-[9px] leading-4">
+                                            {endpointLabel}
+                                          </span>
+                                        )}
+                                      </span>
+                                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                                        {items.map((d) => {
+                                          const cover = placeCoverMd5(
+                                            placesByKey.get(d.place_key),
+                                          );
+                                          return (
+                                            <div
+                                              key={d.id}
+                                              className="flex min-w-0 items-center gap-2.5"
+                                            >
+                                              {cover ? (
+                                                <MtThumb
+                                                  md5={cover}
+                                                  alt={d.place_name}
+                                                  className="h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-muted object-cover"
+                                                />
+                                              ) : (
+                                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                                                  <MapPinIcon className="h-4 w-4" />
+                                                </span>
+                                              )}
+                                              <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                                                {d.place_name}
+                                              </span>
+                                              <span className="shrink-0 text-[10px] text-muted-foreground/70">
+                                                {d.count} 张
+                                              </span>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </TabsContent>
+
+        <TabsContent value="expenses" className="space-y-3 pt-2">
+          <Button
+            variant="outline"
+            className="w-full rounded-xl"
+            onClick={() => {
+              setEditingExpense(null);
+              setBillFormOpen(true);
+            }}
+          >
+            <PlusIcon className="mr-1 h-4 w-4" />
+            记一笔
+          </Button>
+
+          {allExpenses.length === 0 ? (
+            <EmptyState text="还没有花费记录" />
+          ) : (
+            <>
+              <ExpenseSummary expenses={filteredExpenses} userId={user?.id} />
+
+              <div className="space-y-2.5 rounded-2xl bg-card p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    aria-expanded={billFilterOpen}
+                    onClick={() => setBillFilterOpen((v) => !v)}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                      <FunnelIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        筛选
+                        {hasExpenseFilter
+                          ? ` · ${filteredExpenses.length} 笔 · ${formatMoney(filteredExpenseTotal)}`
+                          : ''}
+                      </span>
+                    </span>
+                    <ChevronRightIcon
+                      className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
+                        billFilterOpen ? 'rotate-90' : ''
+                      }`}
+                    />
+                  </button>
+                  {hasExpenseFilter && (
+                    <button
+                      type="button"
+                      className="shrink-0 text-[11px] text-primary"
+                      onClick={clearExpenseFilters}
+                    >
+                      清除
+                    </button>
+                  )}
+                </div>
+
+                {!billFilterOpen && hasExpenseFilter && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {filterCategory !== 'all' && (
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                        {CATEGORY_LABEL[filterCategory] ?? filterCategory}
+                      </span>
+                    )}
+                    {filterCity !== 'all' && (
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                        {filterCity}
+                      </span>
+                    )}
+                    {(filterFrom || filterTo) && (
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                        {filterFrom || '不限'} ~ {filterTo || '不限'}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {billFilterOpen && (
+                  <>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setFilterCategory('all')}
+                        className={`rounded-xl px-2.5 py-1 text-xs font-medium transition-colors ${
+                          filterCategory === 'all'
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-muted text-muted-foreground hover:bg-muted/70'
+                        }`}
+                      >
+                        全部
+                      </button>
+                      {CATEGORY_OPTIONS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setFilterCategory(c)}
+                          className={`rounded-xl px-2.5 py-1 text-xs font-medium transition-colors ${
+                            filterCategory === c
+                              ? 'bg-primary text-primary-foreground'
+                              : 'bg-muted text-muted-foreground hover:bg-muted/70'
+                          }`}
+                        >
+                          {CATEGORY_LABEL[c]}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="col-span-2 space-y-1">
+                        <span className="text-[11px] text-muted-foreground">城市</span>
+                        <select
+                          value={filterCity}
+                          onChange={(e) => setFilterCity(e.target.value)}
+                          className="h-9 w-full rounded-xl border border-border bg-background px-2.5 text-sm outline-none focus:border-primary"
+                        >
+                          <option value="all">全部城市</option>
+                          {expenseCityOptions.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-muted-foreground">开始日期</span>
+                        <Input
+                          type="date"
+                          value={filterFrom}
+                          max={filterTo || undefined}
+                          onChange={(e) => setFilterFrom(e.target.value)}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-muted-foreground">结束日期</span>
+                        <Input
+                          type="date"
+                          value={filterTo}
+                          min={filterFrom || undefined}
+                          onChange={(e) => setFilterTo(e.target.value)}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {filteredExpenses.length === 0 ? (
+                <EmptyState text="没有符合筛选条件的花费" />
+              ) : (
+                <>
+                  {byCityAll.length > 0 && (
+                    <div className="rounded-2xl bg-card p-4">
+                      <p className="mb-2 text-xs text-muted-foreground">按城市统计</p>
+                      <div className="space-y-1.5">
+                        {byCityAll.map(([name, total]) => (
+                          <div
+                            key={name}
+                            className="flex items-center justify-between gap-2 text-sm"
+                          >
+                            <span className="inline-flex min-w-0 items-center gap-1">
+                              <MapPinIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                              <span className="truncate">{name}</span>
+                            </span>
+                            <span className="shrink-0 tabular-nums">{formatMoney(total)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <ExpenseTimeline
+                    expenses={filteredExpenses}
+                    userId={user?.id}
+                    onEdit={(exp) => {
+                      setEditingExpense(exp);
+                      setBillFormOpen(true);
+                    }}
+                    onRemove={(id) => {
+                      const target = allExpenses.find((x) => x.id === id);
+                      if (target) setExpenseToDelete(target);
+                    }}
+                  />
+                </>
+              )}
+            </>
+          )}
+        </TabsContent>
+
+        <TabsContent value="trips" className="space-y-3 pt-2">
+          {tripFormOpen ? (
+            <TravelTripForm
+              onSubmit={createTrip}
+              onCancel={() => setTripFormOpen(false)}
+              submitting={tripSaving}
+            />
+          ) : (
+            <Button
+              variant="outline"
+              className="w-full rounded-xl"
+              onClick={() => setTripFormOpen(true)}
+            >
+              <PlusIcon className="mr-1 h-4 w-4" />
+              新建行程
+            </Button>
+          )}
+
+          {allTrips.length === 0 ? (
+            <EmptyState
+              text="还没有行程"
+              hint="设定一个日期区间，就能汇总这段时间的行程花费"
+            />
+          ) : (
+            <div className="space-y-2">
+              {allTrips.map((trip) => {
+                const rangeExpenses = expensesForTrip(allExpenses, trip);
+                const total = rangeExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+                return (
+                  <div
+                    key={trip.id}
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-card p-4"
+                    onClick={() => {
+                      setTripEditing(false);
+                      setTripExpenseOpen(false);
+                      setTripEditingExpense(null);
+                      setActiveTripId(trip.id);
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{trip.name}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {trip.start_date.slice(0, 10)} ~ {trip.end_date.slice(0, 10)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <div className="text-right">
+                        <p className="text-sm font-semibold tabular-nums">{formatMoney(total)}</p>
+                        <p className="text-xs text-muted-foreground">{rangeExpenses.length} 笔</p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="删除行程"
+                        className="rounded p-1 text-muted-foreground hover:text-destructive"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          void removeTrip(trip);
+                        }}
+                      >
+                        <TrashIcon className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      <PlaceDetailDialog
+        place={activePlace}
+        visits={activePlace ? (visitsByPlace.get(activePlace.key) ?? []) : []}
+        onClose={() => setActiveKey(null)}
+        onHide={(p) => void hidePlace(p)}
+        onSetCover={async (md5) => {
+          if (activePlace) await setPlaceCover(activePlace.key, md5);
+        }}
+      />
+
+      <Dialog
+        open={!!activeTrip}
+        onOpenChange={(v) => {
+          if (!v) {
+            setActiveTripId(null);
+            setTripEditing(false);
+            setTripExpenseOpen(false);
+            setTripEditingExpense(null);
+          }
+        }}
+      >
+        <DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
+          {activeTrip && (
+            <>
+              <DialogHeader>
+                {tripEditing ? (
+                  <>
+                    <DialogTitle className="sr-only">编辑行程</DialogTitle>
+                    <div className="space-y-2 pr-8">
+                      <Input
+                        id="trip-edit-name"
+                        autoFocus
+                        value={tripDraftName}
+                        onChange={(e) => setTripDraftName(e.target.value)}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void saveTripEdit();
+                          }
+                        }}
+                        placeholder="行程名称"
+                        className="h-8 rounded-lg px-2 text-base font-medium"
+                      />
+                      <Input
+                        id="trip-edit-note"
+                        value={tripDraftNote}
+                        onChange={(e) => setTripDraftNote(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void saveTripEdit();
+                          }
+                        }}
+                        placeholder="备注（可选）"
+                        className="h-8 rounded-lg px-2 text-sm"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <DialogTitle className="truncate pr-8">
+                    <button
+                      type="button"
+                      className="block max-w-full cursor-pointer truncate text-left underline decoration-dotted decoration-1 underline-offset-4 decoration-muted-foreground/50 transition-colors hover:text-primary hover:decoration-primary"
+                      title="点击编辑标题"
+                      onClick={() => {
+                        if (!activeTrip) return;
+                        setTripExpenseOpen(false);
+                        setTripEditingExpense(null);
+                        setTripDraftName(activeTrip.name);
+                        setTripDraftNote(activeTrip.note || '');
+                        setTripEditing(true);
+                      }}
+                    >
+                      {activeTrip.name}
+                    </button>
+                  </DialogTitle>
+                )}
+                <DialogDescription>行程汇总 · 点击标题可修改</DialogDescription>
+              </DialogHeader>
+              {!tripEditing &&
+                (tripExpenseOpen || tripEditingExpense ? (
+                  <TravelExpenseForm
+                    key={
+                      tripEditingExpense
+                        ? `edit-${tripEditingExpense.id}`
+                        : `new-${activeTrip.id}`
+                    }
+                    cityOptions={activeTripExpenseInfo.cityOptions}
+                    citySelectOptions={activeTripExpenseInfo.tripCities}
+                    hasPartner={!!partner}
+                    defaultCity={activeTripExpenseInfo.defaultCity}
+                    initialDate={activeTripExpenseInfo.defaultDate}
+                    minDate={activeTripExpenseInfo.minDate}
+                    maxDate={activeTripExpenseInfo.maxDate}
+                    initial={
+                      tripEditingExpense
+                        ? expenseToInitial(tripEditingExpense)
+                        : undefined
+                    }
+                    onSubmit={(v) =>
+                      tripEditingExpense
+                        ? updateExpense(tripEditingExpense.id, v, activeTrip.id)
+                        : createExpense(v, activeTrip.id)
+                    }
+                    onCancel={() => {
+                      setTripExpenseOpen(false);
+                      setTripEditingExpense(null);
+                    }}
+                    submitting={expenseSaving}
+                  />
+                ) : (
+                  <Button
+                    variant="outline"
+                    className="w-full rounded-xl"
+                    onClick={() => {
+                      setTripEditingExpense(null);
+                      setTripExpenseOpen(true);
+                    }}
+                  >
+                    <PlusIcon className="mr-1 h-4 w-4" />
+                    记一笔花费
+                  </Button>
+                ))}
+              <TripSummary
+                trip={activeTrip}
+                expenses={allExpenses}
+                days={timelineDays}
+                userId={user?.id}
+                onUpdateExcluded={updateTripExcluded}
+                onEditExpense={(exp) => {
+                  setTripExpenseOpen(false);
+                  setTripEditingExpense(exp);
+                }}
+                onRemoveExpense={(exp) => setExpenseToDelete(exp)}
+                showNote={!tripEditing}
+              />
+              <DialogFooter className="flex-row items-center justify-between">
+                {tripEditing ? (
+                  <Button
+                    className="rounded-xl"
+                    disabled={tripUpdateSaving}
+                    onClick={() => void saveTripEdit()}
+                  >
+                    {tripUpdateSaving ? '保存中…' : '保存'}
+                  </Button>
+                ) : (
+                  <span />
+                )}
+                <Button
+                  variant="outline"
+                  className="rounded-xl"
+                  onClick={() => {
+                    setActiveTripId(null);
+                    setTripEditing(false);
+                    setTripExpenseOpen(false);
+                    setTripEditingExpense(null);
+                  }}
+                >
+                  关闭
+                </Button>
+              </DialogFooter>
+            </>
           )}
         </DialogContent>
       </Dialog>
 
-      <LoadMoreButton
-        hasMore={dests.hasMore}
-        remaining={dests.remaining}
-        loading={dests.loadingMore}
-        onClick={() => void dests.loadMore()}
-      />
-    </div>
-  );
-}
-
-function DestinationDetail({
-  dest,
-  expenses,
-  isCreator,
-  onEdit,
-  onDelete,
-  onMarkVisited,
-  onAddExpense,
-  onRemoveExpense,
-  expenseForm,
-}: {
-  dest: Destination;
-  expenses: Expense[];
-  isCreator: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-  onMarkVisited: () => void;
-  onAddExpense: () => void;
-  onRemoveExpense: (id: string) => void;
-  /** 展开的「添加花费」内联表单（null = 未展开） */
-  expenseForm?: React.ReactNode;
-}) {
-  // payer 字段以「目的地创建者」为参照：me = 创建者付，partner = 对方付。
-  // 当前查看者不是创建者时，视角要对调。
-  const creatorPaid = expenses
-    .filter((e) => e.payer === 'me')
-    .reduce((s, e) => s + (e.amount || 0), 0);
-  const partnerPaid = expenses
-    .filter((e) => e.payer === 'partner')
-    .reduce((s, e) => s + (e.amount || 0), 0);
-
-  const myTotal = isCreator ? creatorPaid : partnerPaid;
-  const partnerTotal = isCreator ? partnerPaid : creatorPaid;
-  const total = myTotal + partnerTotal;
-  const diff = Math.abs(myTotal - partnerTotal);
-  // 【修 V1 的 bug】V1 里 myTotal > partnerTotal 时文案显示「Ta多付了」，方向反了
-  const who = myTotal > partnerTotal ? '我' : 'Ta';
-
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2">
-          <span className="truncate">{dest.name}</span>
-          <Badge
-            variant="secondary"
-            className={
-              dest.status === 'visited'
-                ? 'shrink-0 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                : 'shrink-0 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400'
+      <Dialog
+        open={billFormOpen}
+        onOpenChange={(v) => {
+          if (!v) {
+            setBillFormOpen(false);
+            setEditingExpense(null);
+          }
+        }}
+      >
+        <DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="pr-8">
+              {editingExpense ? '修改花费' : '记一笔花费'}
+            </DialogTitle>
+            <DialogDescription>
+              {editingExpense ? '修改后统计会自动更新' : '记录一笔旅行花费'}
+            </DialogDescription>
+          </DialogHeader>
+          <TravelExpenseForm
+            key={editingExpense ? editingExpense.id : 'new-bill'}
+            cityOptions={cityOptions}
+            hasPartner={!!partner}
+            initial={editingExpense ? expenseToInitial(editingExpense) : undefined}
+            hideTitle
+            onSubmit={(v) =>
+              editingExpense ? updateExpense(editingExpense.id, v) : createExpense(v)
             }
-          >
-            {dest.status === 'visited' ? '已去过' : '想去'}
-          </Badge>
-        </DialogTitle>
-        <DialogDescription>
-          {dest.city || '目的地'}
-          {dest.visited_at && ` · ${formatDate(dest.visited_at)} 去过`}
-        </DialogDescription>
-      </DialogHeader>
-
-      <div className="space-y-3">
-        {dest.cover_image && (
-          <CoverImage
-            collectionId={COLLECTION_ID.destinations}
-            recordId={dest.id}
-            file={dest.cover_image}
-            className="h-48 w-full"
+            onCancel={() => {
+              setBillFormOpen(false);
+              setEditingExpense(null);
+            }}
+            submitting={expenseSaving}
           />
-        )}
+        </DialogContent>
+      </Dialog>
 
-        {dest.tagline && (
-          <p className="text-sm text-muted-foreground">{dest.tagline}</p>
-        )}
-
-        {dest.budget_estimate ? (
-          <div className="flex items-center gap-2 rounded-xl bg-muted/40 p-3">
-            <BanknotesIcon className="h-5 w-5 text-muted-foreground" />
-            <span className="text-sm">预算估算：</span>
-            <span className="text-lg font-bold tabular-nums text-primary">
-              {formatMoney(dest.budget_estimate)}
-            </span>
-          </div>
-        ) : null}
-
-        {dest.places_to_visit && (
-          <div>
-            <p className="text-xs text-muted-foreground">想去的地方</p>
-            <p className="whitespace-pre-wrap text-sm">{dest.places_to_visit}</p>
-          </div>
-        )}
-        {dest.itinerary_draft && (
-          <div>
-            <p className="text-xs text-muted-foreground">行程草稿</p>
-            <p className="whitespace-pre-wrap text-sm">{dest.itinerary_draft}</p>
-          </div>
-        )}
-        {dest.notes && (
-          <div>
-            <p className="text-xs text-muted-foreground">备注</p>
-            <p className="whitespace-pre-wrap text-sm">{dest.notes}</p>
-          </div>
-        )}
-
-        <div className="rounded-xl bg-muted/40 p-3">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium">花费</p>
-            {!expenseForm && (
-              <Button size="sm" variant="outline" className="rounded-xl" onClick={onAddExpense}>
-                <PlusIcon className="mr-1 h-4 w-4" />
-                记一笔
-              </Button>
-            )}
-          </div>
-
-          {/* 展开的「添加花费」内联表单 */}
-          {expenseForm && <div className="mt-3">{expenseForm}</div>}
-
-          {expenses.length === 0 ? (
-            <p className="mt-2 text-xs text-muted-foreground">还没有记录花费</p>
-          ) : (
-            <>
-              <div className="mt-2 space-y-1">
-                {expenses.map((e) => (
-                  <div key={e.id} className="flex items-center justify-between gap-2 text-sm">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Badge variant="secondary" className="rounded-full text-xs">
-                        {CATEGORY_LABEL[e.category] ?? e.category}
-                      </Badge>
-                      <span className="truncate text-muted-foreground">{e.note || '—'}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <span className="tabular-nums">{formatMoney(e.amount)}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {(e.payer === 'me') === isCreator ? '我' : 'Ta'}
-                      </span>                      <button
-                        type="button"
-                        aria-label="删除"
-                        className="rounded p-1 text-muted-foreground hover:text-destructive"
-                        onClick={() => onRemoveExpense(e.id)}
-                      >
-                        <TrashIcon className="h-3.5 w-3.5" />
-                      </button>
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-3 space-y-1 border-t pt-2 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">合计</span>
-                  <span className="font-semibold tabular-nums">{formatMoney(total)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">我 / Ta</span>
-                  <span className="tabular-nums">
-                    {formatMoney(myTotal)} / {formatMoney(partnerTotal)}
-                  </span>
-                </div>
-                {diff > 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    {who}多付了 {formatMoney(diff)}，结算时对方转 {formatMoney(diff / 2)}
-                  </p>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      <DialogFooter className="gap-2">
-        <Button variant="ghost" className="rounded-xl text-destructive" onClick={onDelete}>
-          删除
-        </Button>
-        {dest.status === 'wishlist' && (
-          <Button variant="outline" className="rounded-xl" onClick={onMarkVisited}>
-            标记为去过
-          </Button>
-        )}
-        <Button className="rounded-xl" onClick={onEdit}>
-          <PencilIcon className="mr-1 h-4 w-4" />
-          编辑
-        </Button>
-      </DialogFooter>
-    </>
+      <Dialog
+        open={!!expenseToDelete}
+        onOpenChange={(v) => {
+          if (!v && !expenseDeleting) setExpenseToDelete(null);
+        }}
+      >
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="pr-8">删除这笔花费？</DialogTitle>
+            <DialogDescription>
+              {expenseToDelete
+                ? `${dayOf(expenseToDelete.spent_at)} · ${expenseToDelete.city_name} · ${
+                    CATEGORY_LABEL[expenseToDelete.category] ?? expenseToDelete.category
+                  } · ${formatMoney(expenseToDelete.amount)}`
+                : ''}
+              <br />
+              删除后无法恢复。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-row justify-end gap-2">
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              disabled={expenseDeleting}
+              onClick={() => setExpenseToDelete(null)}
+            >
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              className="rounded-xl"
+              disabled={expenseDeleting}
+              onClick={() => void confirmDeleteExpense()}
+            >
+              {expenseDeleting ? '删除中…' : '删除'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

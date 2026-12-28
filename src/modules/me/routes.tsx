@@ -6,6 +6,7 @@ import { PartnerSettingsPage } from './PartnerSettings';
 import { AppearanceSettingsPage } from './AppearanceSettings';
 import { SecuritySettingsPage } from './SecuritySettings';
 import { NotifySettingsPage } from './NotifySettings';
+import { TravelSettingsPage } from './TravelSettings';
 
 export const routes = (
   <Route element={<ProtectedRoute />}>
@@ -15,6 +16,7 @@ export const routes = (
       <Route path="me/appearance" element={<AppearanceSettingsPage />} />
       <Route path="me/security" element={<SecuritySettingsPage />} />
       <Route path="me/notify" element={<NotifySettingsPage />} />
+      <Route path="me/travel" element={<TravelSettingsPage />} />
     </Route>
   </Route>
 );

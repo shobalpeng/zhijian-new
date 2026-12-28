@@ -17,7 +17,7 @@
 | **聚餐** | 餐厅、菜品、花费、评分、同行人，附带统计（次数、总花费、最常去） |
 | **菜谱** | 菜谱收藏 + 烹饪记录，做过几次一目了然 |
 | **漫游** | 地图足迹，记录去过的地方与瞬间 |
-| **旅行** | 目的地清单 + 每程花费统计 |
+| **旅行** | 从 MT Photos 只读同步地点足迹；腾讯地图行政区填色（国内按地级市、国外按国家）；按天时间线选区间生成行程；账单式花费管理（多城市多选、按类别/城市/日期筛选、编辑删除与结算）；支持自定义地点封面 |
 | **纪念日** | 纪念日 / 生日两类；全局唯一置顶（首页显示已过天数）；自定义提前天数与时间的每日微信提醒 |
 | **物品** | 物品与日均成本 |
 | **待办** | 分为「两个人的」和「我自己的」两栏 |
@@ -32,7 +32,17 @@
 - 农历支持（农历纪念日 / 生日按年换算）
 - 纪念日 / 生日微信提醒：进入提前窗口后每天提醒直到当天，可自定义提前天数、提醒时间与提醒对象，同一时刻多条合并成一条
 - 图片上传后自动生成多档缩略图，列表页加载小图、点开看原图
+- 行程花费支持按日期区间生成行程、城市移除、多城市花费、编辑删除、按类别/城市/日期筛选；行程内新增的花费带归属，日期重叠的行程不串账
+- 旅行照片足迹：MT Photos 只读同步，常驻城市自动排除，默认只展开当前年的按天时间线，支持自定义封面（从 MT 照片里选）
 - 移动端优先（底部导航，桌面端居中限宽）+ iOS 风格界面
+
+### 旅行 / 照片足迹配置
+
+1. 进入「我的 → 照片足迹」，填写 **MT Photos 地址**、**API Key**、图库 ID（默认 1）、**常驻城市**（如深圳市，不计入旅游足迹）、照片阈值 N（默认 10）、**腾讯地图 Key**（JavaScript API GL）。
+2. 保存后点「测试连接」确认能读到 MT 图库，再点「立即同步足迹」。
+3. 同步后会得到：地点足迹、按年统计、按天时间线、地图行政区填色；花费与行程在该模块内单独记录。
+4. 地图 Key 的域名白名单需要包含访问织间的地址；腾讯地图脚本由浏览器加载，浏览器需能访问外网。
+5. 织间只调用 MT Photos 的只读查询接口，不会修改或删除照片；API Key 只保存服务端，缩略图由后端按 md5 实时代理、不落库。
 
 ---
 
@@ -47,7 +57,8 @@
 | **样式** | Tailwind CSS v4（CSS 变量驱动主题） |
 | **路由** | React Router v7 |
 | **图标** | Heroicons React |
-| **其他** | date-fns、lunar-javascript（农历）、recharts、leaflet、sonner |
+| **其他** | date-fns、lunar-javascript（农历）、recharts、leaflet、sonner、腾讯地图 JavaScript API GL（旅行足迹地图） |
+| **外部数据（可选）** | MT Photos 只读 API（旅行地点足迹来源；未配置时不影响其他模块） |
 
 **为什么用 PocketBase**：一个可执行文件就是数据库 + 文件存储 + REST API + 认证，NAS 上一个容器就能跑起来；业务逻辑用它的 JSVM 钩子写，状态机、积分发放这类关键逻辑放在服务端，绕不开并发问题。
 
@@ -125,15 +136,15 @@ PocketBase v0.40 **没有默认管理员账号密码**，首次启动需要自�
 仓库已配置 `.github/workflows/docker-image.yml`：打 tag 即自动构建 **amd64 + arm64** 双架构镜像并推送到 `ghcr.io`。
 
 ```bash
-git tag v1.1.1 && git push origin v1.1.1
+git tag v1.2.0 && git push origin v1.2.0
 ```
 
-NAS 上（`docker-compose.yml` 默认使用 GHCR 的 `:latest`，也可在同目录 `.env` 写 `ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.1.1` 固定版本）：
+NAS 上（`docker-compose.yml` 默认使用 GHCR 的 `:latest`，也可在同目录 `.env` 写 `ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.2.0` 固定版本）：
 
 ```bash
 docker login ghcr.io -u <GitHub用户名> -p <PAT>   # 私有包需要，PAT 需 read:packages
-docker pull ghcr.io/<用户名>/zhijian:v1.1.1
-ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.1.1 docker compose up -d
+docker pull ghcr.io/<用户名>/zhijian:v1.2.0
+ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.2.0 docker compose up -d
 ```
 
 ### 完整文档
@@ -157,6 +168,7 @@ zhijianV1.1/
 │   ├── anniversaries.pb.js #   置顶唯一性
 │   ├── anniversary_reminder.pb.js # 纪念日/生日微信提醒（每分钟检查、合并发送）
 │   ├── notify.pb.js        #   企业微信推送接口
+│   ├── travel.pb.js        #   旅行：MT Photos 足迹同步、缩略图代理、自定义封面、同步进度
 │   └── auto_migrate.pb.js  #   启动自动建集合/补字段
 ├── src/
 │   ├── modules/            # 业务模块（每个模块自带迁移、路由、菜单）
@@ -165,7 +177,7 @@ zhijianV1.1/
 │   │   ├── items/  todos/  points/  users/  settings/
 │   │   ├── home/            #   首页聚合
 │   │   ├── pair/            #   配对页
-│   │   └── me/              #   我的（外观 / 消息推送 / 账号安全）
+│   │   └── me/              #   我的（外观 / 消息推送 / 照片足迹 / 账号安全）
 │   ├── components/
 │   │   ├── common/          # 通用组件（表单页、图片、列表件…）
 │   │   ├── interactive/     # 任务 / 心愿共用的互动项组件
@@ -174,6 +186,7 @@ zhijianV1.1/
 │   ├── hooks/               # 数据 hooks（余额、待确认数、最近动态…）
 │   └── lib/                # 工具库（pocketbase、格式化、农历）
 ├── scripts/                 # 开发/调试/可选运维脚本（dev、缩略图预热、无头调试）
+├── public/geo/              # 中国地级市 / 世界国家边界数据（旅行地图行政区填色）
 ├── deploy/                  # 部署文档
 ├── Dockerfile               # 单容器镜像（nginx + PocketBase）
 ├── docker-compose.yml       # NAS 部署用（只含 image，不构建）

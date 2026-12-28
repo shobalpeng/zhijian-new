@@ -15,7 +15,19 @@
       { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_corpsecret", "max": 200, "min": 0, "name": "wecom_corpsecret", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
       { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_agentid", "max": 50, "min": 0, "name": "wecom_agentid", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
       { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_touser", "max": 500, "min": 0, "name": "wecom_touser", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
-      { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_media_id", "max": 200, "min": 0, "name": "wecom_media_id", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" }
+      { "autogeneratePattern": "", "hidden": false, "id": "text_wecom_media_id", "max": 200, "min": 0, "name": "wecom_media_id", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_mt_base_url", "max": 300, "min": 0, "name": "mt_base_url", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_mt_api_key", "max": 200, "min": 0, "name": "mt_api_key", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_mt_gallery_ids", "max": 100, "min": 0, "name": "mt_gallery_ids", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_mt_home_city", "max": 100, "min": 0, "name": "mt_home_city", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "hidden": false, "id": "num_mt_min_photos", "max": 100000, "min": 0, "name": "mt_min_photos", "onlyInt": true, "presentable": false, "required": false, "system": false, "type": "number" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_tmap_key", "max": 100, "min": 0, "name": "tmap_key", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "hidden": false, "id": "date_mt_last_sync_at", "name": "mt_last_sync_at", "presentable": false, "required": false, "system": false, "type": "date" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_mt_auth_code", "max": 200, "min": 0, "name": "mt_auth_code", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_mt_auth_code_at", "max": 30, "min": 0, "name": "mt_auth_code_at", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_mt_sync_stage", "max": 20, "min": 0, "name": "mt_sync_stage", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "hidden": false, "id": "num_mt_sync_current", "max": null, "min": 0, "name": "mt_sync_current", "onlyInt": true, "presentable": false, "required": false, "system": false, "type": "number" },
+      { "hidden": false, "id": "num_mt_sync_total", "max": null, "min": 0, "name": "mt_sync_total", "onlyInt": true, "presentable": false, "required": false, "system": false, "type": "number" }
     ],
     "indexes": []
   }

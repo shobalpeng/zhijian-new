@@ -23,7 +23,7 @@
 | NAS | 支持 Docker（群晖 Container Manager / 威联通 Container Station / fnOS / Unraid 等） |
 | 架构 | amd64 或 arm64 均可（GHCR 镜像同时包含两种架构） |
 | 端口 | 选一个空闲端口，例如 `8099`（不要用 80，NAS 自己的反代通常占了） |
-| 网络 | 运行期完全不需要外网；NAS 只需能拉取 GHCR 镜像 |
+| 网络 | 基础功能运行期不需要外网；使用旅行/照片足迹时，容器要能访问 MT Photos（建议填 NAS 局域网 IP，不要填 `127.0.0.1`），浏览器要能访问腾讯地图 JS 脚本域名 |
 
 **默认流程**：GitHub Actions 构建镜像 → NAS `docker pull` + `docker compose up -d`。完整步骤见 [`deploy/GITHUB-ACTIONS.md`](./GITHUB-ACTIONS.md)。
 
@@ -39,10 +39,10 @@ docker login ghcr.io -u <GitHub用户名> -p <PAT>
 
 # 2) 拉取版本镜像
 cd /volume1/docker/zhijian
-docker pull ghcr.io/<用户名>/zhijian:v1.1.1
+docker pull ghcr.io/<用户名>/zhijian:v1.2.0
 
 # 3) 固定本次版本（写入同目录 .env，或临时环境变量）
-echo 'ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.1.1' > .env
+echo 'ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.2.0' > .env
 
 # 4) 启动
 docker compose up -d
@@ -58,7 +58,7 @@ docker compose logs -f zhijian
 
 ## 三、准备数据
 
-数据全在 `pb_data` 这一个目录里（数据库 + 上传的图片），**备份/迁移都只备份它**。
+数据全在 `pb_data` 这一个目录里（数据库 + 上传的图片），**备份/迁移都只备份它**。旅行模块的足迹/年份/每日记录/花费/行程也在数据库里；**MT Photos 缩略图不落库**（访问时由后端实时代理），自定义封面只保存 md5。
 
 ### 迁移现有数据
 
@@ -97,6 +97,8 @@ Compress-Archive -Path "<项目目录>\.pocketbase\pb_data\*" `
 
 4. 需要用企业微信推送 / 纪念日提醒时：在「我的 → 消息推送」填写企业配置（企业ID、Secret、AgentId、素材 ID，两人共用），每个账号再各自设置自己的「接收人」（按账号独立，只有自己能看到）。
 
+5. 需要用旅行 / 照片足迹时：在「我的 → 照片足迹」填写 MT Photos 地址、API Key、图库 ID、常驻城市、照片阈值 N、腾讯地图 Key（JavaScript API GL）。保存后先点「测试连接」，再点「立即同步足迹」。注意：容器内的 `127.0.0.1` 指向容器自己，MT Photos 在宿主机/局域网时请填 NAS 的局域网 IP；腾讯地图 Key 的域名白名单要包含访问织间的域名或 IP。
+
 ---
 
 ## 五、验证
@@ -111,6 +113,7 @@ Compress-Archive -Path "<项目目录>\.pocketbase\pb_data\*" `
 | 图片 | 聚餐列表里的照片能显示（说明 `storage/` 挂载正确） |
 | 实时同步 | 在后台改一条记录，前端页面会自动刷新（SSE 反代正常） |
 | 微信提醒 | 「我的 → 消息推送」里企业配置保存后，各自设置接收人，点「发送测试」能收到企业微信消息 |
+| 旅行足迹 | 「我的 → 照片足迹」测试连接成功并同步后，旅游页能看到地点、地图与时间线；地点详情能加载缩略图 |
 
 ---
 
@@ -159,8 +162,8 @@ docker compose start
 ### 升级
 
 ```bash
-docker pull ghcr.io/shobalpeng/zhijian:v1.1.1   # 换成目标版本（仓库所有者按实际替换）
-echo 'ZJ_IMAGE=ghcr.io/shobalpeng/zhijian:v1.1.1' > .env
+docker pull ghcr.io/shobalpeng/zhijian:v1.2.0   # 换成目标版本（仓库所有者按实际替换）
+echo 'ZJ_IMAGE=ghcr.io/shobalpeng/zhijian:v1.2.0' > .env
 docker compose up -d
 ```
 
@@ -190,6 +193,9 @@ docker compose exec zhijian ls -la /pb/pb_data
 |---|---|
 | **全新部署登录不了 `/_/`，不知道管理员密码** | 没有默认账号密码：打开 `/_/` 首次引导创建，或执行 `docker compose exec zhijian /usr/local/bin/pocketbase superuser upsert <邮箱> <密码> --dir=/pb/pb_data` |
 | **纪念日/生日提醒没收到** | ① 记录要开启「微信提醒」并设置了提前天数/提醒时间；② 企业配置和当前账号自己的「我的接收人」都要填；③ 只在提前窗口内（距下次 ≤ 提前天数，含当天）的北京时间设定分钟发送；④ 容器要在运行；确认日志里有 `[anniversary_reminder]` |
+| **旅行缩略图加载失败 / 502** | 检查容器能否访问 MT Photos 地址（不要填 `127.0.0.1` 或 `localhost`，它们指向容器自身；请用 NAS 局域网 IP 或可达域名），以及 API Key 是否有效；缩略图是后端向 MT Photos 按 md5 实时代理，不落库 |
+| **旅行地图空白 / 加载失败** | 检查腾讯地图 Key 是否为 JavaScript API GL、域名白名单是否包含当前访问地址、浏览器能否访问 `map.qq.com`；世界地图/中国地图数据在 `public/geo/` |
+| **旅行同步失败或测试连接失败** | 先确认 MT Photos 在运行且 API Key 有读权限；同步地点时会逐个读取 MT 的时间线接口，地点多时耗时数秒属正常，页面会显示同步进度 |
 | **升级后怎么确认自动迁移生效** | 看启动日志是否有 `[auto_migrate] 新建集合/更新集合 …`；没有则说明迁移 JSON 指纹没变、无需改动；有 `应用失败` 会打印集合名，不会写 stamp，下次启动重试 |
 | **`invalid containerPort: 80`** | compose 的 `ports` 写法被 NAS 的解析器误读。已把 `docker-compose.yml` 改成**长语法 + 纯数字**（`target: 80` / `published: 8099`）。若仍报错，直接用最简版本：<br>`ports:`<br>`  - "8099:80"`<br>（注意**必须带引号**：YAML 1.1 会把没引号的 `8099:80` 当成 60 进制数 `485980`） |
 | 页面能开但数据全是空的 | `data/pb_data` 没挂对，或 `pb_data` 是从运行中的实例直接拷的（SQLite 不一致）→ 停服后重拷 |

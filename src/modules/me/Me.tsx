@@ -11,6 +11,7 @@ import {
   ArrowRightStartOnRectangleIcon,
   BellAlertIcon,
   HeartIcon,
+  MapPinIcon,
   MoonIcon,
   ShieldCheckIcon,
 } from '@heroicons/react/24/outline';
@@ -61,6 +62,7 @@ export function MePage() {
       <SettingsGroup>
         <SettingsRow icon={HeartIcon} label="伴侣" to="/me/partner" value={partnerName} />
         <SettingsRow icon={MoonIcon} label="外观" to="/me/appearance" value={appearanceLabel} />
+        <SettingsRow icon={MapPinIcon} label="照片足迹" to="/me/travel" value="MT Photos / 地图" />
         <SettingsRow icon={BellAlertIcon} label="消息推送" to="/me/notify" />
         <SettingsRow icon={ShieldCheckIcon} label="账号安全" to="/me/security" value="修改密码" />
       </SettingsGroup>

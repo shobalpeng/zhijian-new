@@ -1,0 +1,26 @@
+[
+  {
+    "id": "zj_travel_visits",
+    "name": "travel_visits",
+    "type": "base",
+    "system": false,
+    "listRule": "@request.auth.id != \"\"",
+    "viewRule": "@request.auth.id != \"\"",
+    "createRule": null,
+    "updateRule": null,
+    "deleteRule": null,
+    "fields": [
+      { "autogeneratePattern": "[a-z0-9]{15}", "hidden": false, "id": "text_id", "max": 15, "min": 15, "name": "id", "pattern": "^[a-z0-9]+$", "presentable": false, "primaryKey": true, "required": true, "system": true, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_place_key", "max": 100, "min": 0, "name": "place_key", "pattern": "", "presentable": false, "primaryKey": false, "required": true, "system": false, "type": "text" },
+      { "hidden": false, "id": "num_year", "max": null, "min": 1900, "name": "year", "onlyInt": true, "presentable": false, "required": true, "system": false, "type": "number" },
+      { "hidden": false, "id": "num_count", "max": null, "min": 0, "name": "count", "onlyInt": true, "presentable": false, "required": false, "system": false, "type": "number" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_first_month", "max": 7, "min": 0, "name": "first_month", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "autogeneratePattern": "", "hidden": false, "id": "text_last_month", "max": 7, "min": 0, "name": "last_month", "pattern": "", "presentable": false, "primaryKey": false, "required": false, "system": false, "type": "text" },
+      { "hidden": false, "id": "autodate_created_at", "name": "created_at", "onCreate": true, "onUpdate": false, "presentable": false, "system": false, "type": "autodate" },
+      { "hidden": false, "id": "autodate_updated_at", "name": "updated_at", "onCreate": true, "onUpdate": true, "presentable": false, "system": false, "type": "autodate" }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX `idx_travel_visits_place_year` ON `travel_visits` (`place_key`, `year`)"
+    ]
+  }
+]
