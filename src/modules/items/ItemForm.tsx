@@ -52,6 +52,10 @@ export function ItemFormPage() {
 
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
+  const [errors, setErrors] = useState<{ name?: string; price?: string }>({});
+  const clearError = (key: 'name' | 'price') => {
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -77,15 +81,13 @@ export function ItemFormPage() {
   }, [id]);
 
   const submit = async () => {
-    if (!name.trim() || !price.trim()) {
-      toast.error('请填写物品名和价格');
-      return;
-    }
+    const next: { name?: string; price?: string } = {};
+    if (!name.trim()) next.name = '请填写物品名';
     const priceNum = Number(price);
-    if (!Number.isFinite(priceNum) || priceNum < 0) {
-      toast.error('价格需为不小于 0 的数字');
-      return;
-    }
+    if (!price.trim()) next.price = '请填写价格';
+    else if (!Number.isFinite(priceNum) || priceNum < 0) next.price = '价格需为不小于 0 的数字';
+    setErrors(next);
+    if (next.name || next.price) return;
     setSubmitting(true);
     try {
       const fd = new FormData();
@@ -127,15 +129,19 @@ export function ItemFormPage() {
       title={isEdit ? '编辑物品' : '添加物品'}
       onSubmit={submit}
       submitLabel={isEdit ? '保存修改' : '添加物品'}
-      disabled={!name.trim() || !price.trim()}
       submitting={submitting}
       submittingLabel={isEdit ? '保存中…' : '添加中…'}
     >
-      <Field label="物品名 *" htmlFor="item-name">
+      <Field label="物品名 *" htmlFor="item-name" error={errors.name}>
         <Input
           id="item-name"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          aria-invalid={!!errors.name}
+          aria-describedby={errors.name ? 'item-name-error' : undefined}
+          onChange={(e) => {
+            setName(e.target.value);
+            clearError('name');
+          }}
           placeholder="如：iPhone 17 Pro"
         />
       </Field>
@@ -144,7 +150,7 @@ export function ItemFormPage() {
         <Input id="item-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </Field>
 
-      <Field label="价格（元）*" htmlFor="item-price">
+      <Field label="价格（元）*" htmlFor="item-price" error={errors.price}>
         <Input
           id="item-price"
           type="number"
@@ -153,7 +159,12 @@ export function ItemFormPage() {
           step="0.01"
           inputMode="decimal"
           value={price}
-          onChange={(e) => setPrice(e.target.value)}
+          aria-invalid={!!errors.price}
+          aria-describedby={errors.price ? 'item-price-error' : undefined}
+          onChange={(e) => {
+            setPrice(e.target.value);
+            clearError('price');
+          }}
           placeholder="9000 或 1774.88"
         />
       </Field>

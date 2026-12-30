@@ -65,6 +65,10 @@ export function InteractiveFormPage({ kind }: { kind: InteractiveKind }) {
 
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
+  const [errors, setErrors] = useState<{ title?: string; points?: string }>({});
+  const clearError = (key: 'title' | 'points') => {
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -90,15 +94,13 @@ export function InteractiveFormPage({ kind }: { kind: InteractiveKind }) {
   }, [id]);
 
   const submit = async () => {
-    if (!title.trim()) {
-      toast.error(`请填写${copy.titleLabel}`);
-      return;
-    }
+    const next: { title?: string; points?: string } = {};
+    if (!title.trim()) next.title = `请填写${copy.titleLabel}`;
     const pts = Number(points);
-    if (!Number.isFinite(pts) || pts < 1) {
-      toast.error('积分需为不小于 1 的数字');
-      return;
-    }
+    if (!points.trim()) next.points = '请填写积分';
+    else if (!Number.isFinite(pts) || pts < 1) next.points = '积分需为不小于 1 的数字';
+    setErrors(next);
+    if (next.title || next.points) return;
 
     setSubmitting(true);
     try {
@@ -131,15 +133,19 @@ export function InteractiveFormPage({ kind }: { kind: InteractiveKind }) {
       title={isEdit ? copy.editTitle : copy.newTitle}
       onSubmit={submit}
       submitLabel={isEdit ? '保存修改' : copy.submitLabel}
-      disabled={!title.trim() || !points}
       submitting={submitting}
       submittingLabel={isEdit ? '保存中…' : '发布中…'}
     >
-      <Field label={copy.titleLabel} htmlFor="if-title">
+      <Field label={copy.titleLabel} htmlFor="if-title" error={errors.title}>
         <Input
           id="if-title"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          aria-invalid={!!errors.title}
+          aria-describedby={errors.title ? 'if-title-error' : undefined}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            clearError('title');
+          }}
           placeholder={copy.titlePlaceholder}
         />
       </Field>
@@ -166,14 +172,19 @@ export function InteractiveFormPage({ kind }: { kind: InteractiveKind }) {
         />
       </Field>
 
-      <Field label="积分" htmlFor="if-points">
+      <Field label="积分" htmlFor="if-points" error={errors.points}>
         <Input
           id="if-points"
           type="number"
           min={1}
           inputMode="numeric"
           value={points}
-          onChange={(e) => setPoints(e.target.value)}
+          aria-invalid={!!errors.points}
+          aria-describedby={errors.points ? 'if-points-error' : undefined}
+          onChange={(e) => {
+            setPoints(e.target.value);
+            clearError('points');
+          }}
           placeholder={copy.pointsPlaceholder}
         />
       </Field>

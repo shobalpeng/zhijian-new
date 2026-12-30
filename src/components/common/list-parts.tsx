@@ -100,16 +100,19 @@ export function EmptyState({
   text,
   hint,
   icon: Icon = InboxIcon,
+  action,
 }: {
   text: string;
   hint?: string;
   icon?: ComponentType<{ className?: string }>;
+  action?: ReactNode;
 }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
       <Icon className="mb-3 h-10 w-10 text-muted-foreground/40" />
       <p className="text-sm text-muted-foreground">{text}</p>
-      {hint && <p className="mt-1 text-xs text-muted-foreground/70">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }

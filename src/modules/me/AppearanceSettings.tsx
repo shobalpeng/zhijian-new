@@ -50,7 +50,7 @@ export function AppearanceSettingsPage() {
                 )}
               </div>
               <span className="text-sm font-medium">{opt.label}</span>
-              <span className="text-[11px] font-normal text-muted-foreground">{opt.desc}</span>
+              <span className="text-xs font-normal text-muted-foreground">{opt.desc}</span>
             </Button>
           );
         })}

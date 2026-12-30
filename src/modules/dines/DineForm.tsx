@@ -41,12 +41,12 @@ function RatingStars({ value, onChange }: { value: number; onChange: (v: number)
           aria-label={`${star} 星`}
           onClick={() => onChange(value === star ? 0 : star)}
           onMouseEnter={() => setHover(star)}
-          className="p-0.5 transition-colors"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-xl transition-colors"
         >
           {star <= display ? (
-            <StarSolidIcon className="h-7 w-7 text-amber-400" />
+            <StarSolidIcon className="h-7 w-7 text-amber-500 dark:text-amber-400" />
           ) : (
-            <StarIcon className="h-7 w-7 text-muted-foreground/30" />
+            <StarIcon className="h-7 w-7 text-muted-foreground/80" />
           )}
         </button>
       ))}
@@ -90,6 +90,15 @@ export function DineFormPage() {
 
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
+  const [errors, setErrors] = useState<{
+    restaurant?: string;
+    date?: string;
+    cost?: string;
+    count?: string;
+  }>({});
+  const clearError = (key: 'restaurant' | 'date' | 'cost' | 'count') => {
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
 
   // 编辑态：读取原记录回填
   useEffect(() => {
@@ -123,21 +132,20 @@ export function DineFormPage() {
       : null;
 
   const submit = async () => {
-    if (!restaurant.trim() || !date) {
-      toast.error('请填写餐厅和日期');
-      return;
-    }
+    const next: { restaurant?: string; date?: string; cost?: string; count?: string } = {};
+    if (!restaurant.trim()) next.restaurant = '请填写餐厅名';
+    if (!date) next.date = '请选择聚餐日期';
     // number 输入框在 type=number 下仍可能被输入 e/符号，先做有限性校验
     const costNum = cost.trim() ? Number(cost) : null;
     if (costNum !== null && (!Number.isFinite(costNum) || costNum < 0)) {
-      toast.error('总价需为不小于 0 的数字');
-      return;
+      next.cost = '总价需为不小于 0 的数字';
     }
     const countNum = peopleCount.trim() ? Number(peopleCount) : null;
     if (countNum !== null && (!Number.isFinite(countNum) || countNum < 1)) {
-      toast.error('人数需为不小于 1 的数字');
-      return;
+      next.count = '人数需为不小于 1 的数字';
     }
+    setErrors(next);
+    if (next.restaurant || next.date || next.cost || next.count) return;
     const ratingNum = rating > 0 ? rating : null;
 
     setSubmitting(true);
@@ -196,6 +204,7 @@ export function DineFormPage() {
       </header>
 
       <form
+        noValidate
         className="flex flex-col gap-5"
         onSubmit={(e) => {
           e.preventDefault();
@@ -207,10 +216,19 @@ export function DineFormPage() {
           <Input
             id="dine-restaurant"
             value={restaurant}
-            onChange={(e) => setRestaurant(e.target.value)}
+            aria-invalid={!!errors.restaurant}
+            aria-describedby={errors.restaurant ? 'dine-restaurant-error' : undefined}
+            onChange={(e) => {
+              setRestaurant(e.target.value);
+              clearError('restaurant');
+            }}
             placeholder="如：海底捞"
-            required
           />
+          {errors.restaurant && (
+            <p id="dine-restaurant-error" role="alert" className="text-xs text-destructive">
+              {errors.restaurant}
+            </p>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -219,9 +237,18 @@ export function DineFormPage() {
             id="dine-date"
             type="date"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
-            required
+            aria-invalid={!!errors.date}
+            aria-describedby={errors.date ? 'dine-date-error' : undefined}
+            onChange={(e) => {
+              setDate(e.target.value);
+              clearError('date');
+            }}
           />
+          {errors.date && (
+            <p id="dine-date-error" role="alert" className="text-xs text-destructive">
+              {errors.date}
+            </p>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -279,7 +306,12 @@ export function DineFormPage() {
               min="0"
               step="0.01"
               value={cost}
-              onChange={(e) => setCost(e.target.value)}
+              aria-invalid={!!errors.cost}
+              aria-describedby={errors.cost ? 'dine-cost-error' : undefined}
+              onChange={(e) => {
+                setCost(e.target.value);
+                clearError('cost');
+              }}
               placeholder="0"
               className="h-7 w-16 text-xs"
             />
@@ -294,9 +326,12 @@ export function DineFormPage() {
               inputMode="numeric"
               min="1"
               value={peopleCount}
+              aria-invalid={!!errors.count}
+              aria-describedby={errors.count ? 'dine-count-error' : undefined}
               onChange={(e) => {
                 setPeopleCount(e.target.value);
                 setCountTouched(true);
+                clearError('count');
               }}
               placeholder="0"
               className="h-7 w-16 text-xs"
@@ -311,6 +346,21 @@ export function DineFormPage() {
             </span>
           </span>
         </div>
+
+        {(errors.cost || errors.count) && (
+          <div className="space-y-1">
+            {errors.cost && (
+              <p id="dine-cost-error" role="alert" className="text-xs text-destructive">
+                {errors.cost}
+              </p>
+            )}
+            {errors.count && (
+              <p id="dine-count-error" role="alert" className="text-xs text-destructive">
+                {errors.count}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="space-y-2">
           <Label>味道评分</Label>
@@ -331,7 +381,7 @@ export function DineFormPage() {
         <div className="pt-2">
           <Button
             type="submit"
-            disabled={submitting || !restaurant.trim() || !date}
+            disabled={submitting}
             className="w-full rounded-xl"
           >
             {submitting ? '保存中…' : isEdit ? '保存修改' : '记录聚餐'}

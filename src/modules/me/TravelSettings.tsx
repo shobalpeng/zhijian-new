@@ -231,7 +231,7 @@ export function TravelSettingsPage() {
                   {saving ? '保存中…' : '保存配置'}
                 </Button>
               </div>
-              {testMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{testMsg}</p>}
+              {testMsg && <p className="text-xs text-emerald-700 dark:text-emerald-400">{testMsg}</p>}
             </CardContent>
           </Card>
 

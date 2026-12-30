@@ -58,7 +58,7 @@ function Step({
       </div>
       <div className={`min-w-0 flex-1 ${isLast ? '' : 'pb-3'}`}>
         <p className={`text-sm ${done ? 'font-medium' : 'text-muted-foreground'}`}>{label}</p>
-        <p className="text-xs text-muted-foreground/80">
+        <p className="text-xs text-muted-foreground">
           {done ? time || '已记录' : hint || '尚未发生'}
         </p>
       </div>
@@ -289,7 +289,11 @@ export function InteractiveDetailPage({ kind }: { kind: InteractiveKind }) {
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel className="rounded-xl">取消</AlertDialogCancel>
-                <AlertDialogAction className="rounded-xl" onClick={() => void remove()}>
+                <AlertDialogAction
+                  variant="destructive"
+                  className="rounded-xl"
+                  onClick={() => void remove()}
+                >
                   确认删除
                 </AlertDialogAction>
               </AlertDialogFooter>

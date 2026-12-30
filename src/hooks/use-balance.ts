@@ -7,13 +7,16 @@ import type { BalanceResult } from '@/lib/types';
 export function useBalance() {
   const { user } = useAuth();
   const [balance, setBalance] = useState<BalanceResult | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!user?.id) {
       setBalance(null);
+      setLoading(false);
       return;
     }
     let cancelled = false;
+    setLoading(true);
     const load = async () => {
       try {
         const res = await pb.send('/api/zhijian/balance', { method: 'GET' });
@@ -22,6 +25,8 @@ export function useBalance() {
         }
       } catch {
         if (!cancelled) setBalance(null);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     };
     void load();
@@ -39,5 +44,5 @@ export function useBalance() {
     };
   }, [user?.id]);
 
-  return balance;
+  return { balance, loading };
 }

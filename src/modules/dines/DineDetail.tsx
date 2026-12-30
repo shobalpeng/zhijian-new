@@ -117,9 +117,9 @@ export function DineDetailPage() {
             <div className="flex items-center gap-1">
               {Array.from({ length: 5 }, (_, i) => i + 1).map((n) =>
                 n <= (record.rating ?? 0) ? (
-                  <StarSolidIcon key={n} className="h-5 w-5 text-amber-400" />
+                  <StarSolidIcon key={n} className="h-5 w-5 text-amber-500 dark:text-amber-400" />
                 ) : (
-                  <StarIcon key={n} className="h-5 w-5 text-muted-foreground/30" />
+                  <StarIcon key={n} className="h-5 w-5 text-muted-foreground/80" />
                 ),
               )}
               <span className="ml-1 text-sm text-muted-foreground">{record.rating} 分</span>
@@ -177,7 +177,11 @@ export function DineDetailPage() {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel className="rounded-xl">取消</AlertDialogCancel>
-              <AlertDialogAction className="rounded-xl" onClick={() => void remove()}>
+              <AlertDialogAction
+                variant="destructive"
+                className="rounded-xl"
+                onClick={() => void remove()}
+              >
                 确认删除
               </AlertDialogAction>
             </AlertDialogFooter>

@@ -58,6 +58,8 @@ export function NotifySettingsPage() {
   const [editingTouser, setEditingTouser] = useState(false);
   const [touserDraft, setTouserDraft] = useState('');
   const [savingTouser, setSavingTouser] = useState(false);
+  const [errors, setErrors] = useState<{ corpid?: string; agentid?: string; secret?: string }>({});
+  const [touserError, setTouserError] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -103,18 +105,23 @@ export function NotifySettingsPage() {
       setMediaId(saved.mediaId);
     }
     setSecret('');
+    setErrors({});
     setEditing(true);
   };
 
   const cancelEdit = () => {
     setSecret('');
+    setErrors({});
     setEditing(false);
   };
 
   const submit = async () => {
-    if (!corpid.trim()) return toast.error('请填写企业ID');
-    if (!agentid.trim()) return toast.error('请填写应用 AgentId');
-    if (!saved?.hasSecret && !secret.trim()) return toast.error('请填写应用 Secret');
+    const next: { corpid?: string; agentid?: string; secret?: string } = {};
+    if (!corpid.trim()) next.corpid = '请填写企业ID';
+    if (!agentid.trim()) next.agentid = '请填写应用 AgentId';
+    if (!saved?.hasSecret && !secret.trim()) next.secret = '请填写应用 Secret';
+    setErrors(next);
+    if (next.corpid || next.agentid || next.secret) return;
 
     setBusy(true);
     try {
@@ -149,11 +156,16 @@ export function NotifySettingsPage() {
 
   const startEditTouser = () => {
     setTouserDraft(ownTouser);
+    setTouserError('');
     setEditingTouser(true);
   };
 
   const saveTouser = async () => {
-    if (!touserDraft.trim()) return toast.error('请填写接收人');
+    if (!touserDraft.trim()) {
+      setTouserError('请填写接收人');
+      return;
+    }
+    setTouserError('');
     setSavingTouser(true);
     try {
       const res = await pb.send<{ ok: boolean; touser: string }>('/api/zhijian/notify-touser', {
@@ -206,10 +218,20 @@ export function NotifySettingsPage() {
                     <Input
                       id="wecom-corpid"
                       value={corpid}
-                      onChange={(e) => setCorpid(e.target.value)}
+                      aria-invalid={!!errors.corpid}
+                      aria-describedby={errors.corpid ? 'wecom-corpid-error' : undefined}
+                      onChange={(e) => {
+                        setCorpid(e.target.value);
+                        if (errors.corpid) setErrors((prev) => ({ ...prev, corpid: undefined }));
+                      }}
                       placeholder="ww1234567890abcdef"
                       autoComplete="off"
                     />
+                    {errors.corpid && (
+                      <p id="wecom-corpid-error" role="alert" className="text-xs text-destructive">
+                        {errors.corpid}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-2">
@@ -218,10 +240,20 @@ export function NotifySettingsPage() {
                       id="wecom-secret"
                       type="password"
                       value={secret}
-                      onChange={(e) => setSecret(e.target.value)}
+                      aria-invalid={!!errors.secret}
+                      aria-describedby={errors.secret ? 'wecom-secret-error' : undefined}
+                      onChange={(e) => {
+                        setSecret(e.target.value);
+                        if (errors.secret) setErrors((prev) => ({ ...prev, secret: undefined }));
+                      }}
                       placeholder={saved?.hasSecret ? '已配置，留空表示不修改' : '填写应用 Secret'}
                       autoComplete="new-password"
                     />
+                    {errors.secret && (
+                      <p id="wecom-secret-error" role="alert" className="text-xs text-destructive">
+                        {errors.secret}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-2">
@@ -230,10 +262,20 @@ export function NotifySettingsPage() {
                       id="wecom-agentid"
                       inputMode="numeric"
                       value={agentid}
-                      onChange={(e) => setAgentid(e.target.value)}
+                      aria-invalid={!!errors.agentid}
+                      aria-describedby={errors.agentid ? 'wecom-agentid-error' : undefined}
+                      onChange={(e) => {
+                        setAgentid(e.target.value);
+                        if (errors.agentid) setErrors((prev) => ({ ...prev, agentid: undefined }));
+                      }}
                       placeholder="1000002"
                       autoComplete="off"
                     />
+                    {errors.agentid && (
+                      <p id="wecom-agentid-error" role="alert" className="text-xs text-destructive">
+                        {errors.agentid}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-2">
@@ -314,10 +356,20 @@ export function NotifySettingsPage() {
                     <Input
                       id="wecom-touser"
                       value={touserDraft}
-                      onChange={(e) => setTouserDraft(e.target.value)}
+                      aria-invalid={!!touserError}
+                      aria-describedby={touserError ? 'wecom-touser-error' : undefined}
+                      onChange={(e) => {
+                        setTouserDraft(e.target.value);
+                        if (touserError) setTouserError('');
+                      }}
                       placeholder="成员账号（UserID），如 PengXiaoBo"
                       autoComplete="off"
                     />
+                    {touserError && (
+                      <p id="wecom-touser-error" role="alert" className="text-xs text-destructive">
+                        {touserError}
+                      </p>
+                    )}
                     <p className="text-xs text-muted-foreground">
                       填成员账号（UserID），多个用 | 分隔；@all 表示应用可见范围内所有人。
                       只对当前账号生效，对方看不到也改不了你的接收人。

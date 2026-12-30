@@ -5,6 +5,7 @@ import {
   ArrowPathIcon,
   BanknotesIcon,
   BriefcaseIcon,
+  CheckIcon,
   ChevronRightIcon,
   ClockIcon,
   FunnelIcon,
@@ -17,6 +18,7 @@ import { useAuth } from '@/components/auth-provider';
 import { useCollection } from '@/hooks/use-collection';
 import { pb } from '@/lib/pocketbase';
 import { EmptyState, LoadingText, PageHeader } from '@/components/common/list-parts';
+import { ResponsiveFormDialog } from '@/components/common/responsive-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -229,6 +231,8 @@ export function TravelPage() {
   const [filterTo, setFilterTo] = useState('');
   const [tripFormOpen, setTripFormOpen] = useState(false);
   const [tripSaving, setTripSaving] = useState(false);
+  const [tripToDelete, setTripToDelete] = useState<TravelTrip | null>(null);
+  const [tripDeleting, setTripDeleting] = useState(false);
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
   const activeTrip = useMemo(
     () => (activeTripId ? tripsCol.allRecords.find((t) => t.id === activeTripId) ?? null : null),
@@ -579,13 +583,19 @@ export function TravelPage() {
     }
   };
 
-  const removeTrip = async (trip: TravelTrip) => {
+  const confirmDeleteTrip = async () => {
+    if (!tripToDelete) return;
+    const trip = tripToDelete;
+    setTripDeleting(true);
     try {
       await tripsCol.remove(trip.id);
       if (activeTripId === trip.id) setActiveTripId(null);
+      setTripToDelete(null);
       toast.success('行程已删除（花费记录保留）');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setTripDeleting(false);
     }
   };
 
@@ -800,7 +810,14 @@ export function TravelPage() {
 
         <TabsContent value="map" className="space-y-3 pt-2">
           {!configured ? (
-            <EmptyState text="配置 MT Photos 并同步后，这里会显示你去过的城市" />
+            <EmptyState
+              text="配置 MT Photos 并同步后，这里会显示你去过的城市"
+              action={
+                <Button asChild variant="outline" className="rounded-xl">
+                  <Link to="/me/travel">去配置</Link>
+                </Button>
+              }
+            />
           ) : (
             <>
               <Suspense fallback={<LoadingText rows={3} />}>
@@ -819,7 +836,7 @@ export function TravelPage() {
                 <button
                   type="button"
                   disabled={syncing}
-                  className="inline-flex items-center gap-1 text-primary disabled:opacity-50"
+                  className="inline-flex h-11 items-center gap-1 rounded-xl px-2 text-primary disabled:opacity-50"
                   onClick={() => void syncNow()}
                 >
                   <ArrowPathIcon className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
@@ -843,6 +860,23 @@ export function TravelPage() {
                 configured
                   ? `照片数需大于 ${minPhotos} 张，可在「照片足迹」设置里调整`
                   : '到「我的 → 照片足迹」配置并同步'
+              }
+              action={
+                configured ? (
+                  <Button
+                    variant="outline"
+                    className="rounded-xl"
+                    disabled={syncing}
+                    onClick={() => void syncNow()}
+                  >
+                    <ArrowPathIcon className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+                    {syncing ? '同步中…' : '立即同步'}
+                  </Button>
+                ) : (
+                  <Button asChild variant="outline" className="rounded-xl">
+                    <Link to="/me/travel">去配置</Link>
+                  </Button>
+                )
               }
             />
           ) : (
@@ -916,6 +950,23 @@ export function TravelPage() {
                   ? '点一次「立即同步」后，会按天显示你在哪个城市（常驻城市不显示）'
                   : '到「我的 → 照片足迹」配置并同步'
               }
+              action={
+                configured ? (
+                  <Button
+                    variant="outline"
+                    className="rounded-xl"
+                    disabled={syncing}
+                    onClick={() => void syncNow()}
+                  >
+                    <ArrowPathIcon className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+                    {syncing ? '同步中…' : '立即同步'}
+                  </Button>
+                ) : (
+                  <Button asChild variant="outline" className="rounded-xl">
+                    <Link to="/me/travel">去配置</Link>
+                  </Button>
+                )
+              }
             />
           ) : (
             <>
@@ -933,7 +984,7 @@ export function TravelPage() {
                     </div>
                     <button
                       type="button"
-                      className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[11px] text-muted-foreground"
+                      className="inline-flex h-11 shrink-0 items-center rounded-full bg-muted px-3 text-xs text-muted-foreground"
                       onClick={clearSelection}
                     >
                       清除
@@ -966,7 +1017,7 @@ export function TravelPage() {
                     {tripCreating ? '生成中…' : '生成行程'}
                   </Button>
                   {!selEnd && (
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       再点一天设为结束日期；直接点「生成行程」就是单日行程
                     </p>
                   )}
@@ -998,7 +1049,7 @@ export function TravelPage() {
                         <span className="block text-base font-semibold tracking-tight">
                           {yearGroup.year} 年
                         </span>
-                        <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        <span className="mt-0.5 block text-xs text-muted-foreground">
                           {dayCount} 天 · {cityCount} 个城市
                         </span>
                       </span>
@@ -1015,7 +1066,7 @@ export function TravelPage() {
                         {yearGroup.months.map((month) => (
                           <div key={month.key} className="space-y-2">
                             <h3 className="flex items-center gap-2 px-1">
-                              <span className="text-[11px] font-medium text-muted-foreground">
+                              <span className="text-xs font-medium text-muted-foreground">
                                 {Number(month.key.slice(5, 7))} 月
                               </span>
                               <span className="h-px flex-1 bg-border/70" />
@@ -1072,16 +1123,16 @@ export function TravelPage() {
                                           {day.slice(5)}
                                         </span>
                                         <span
-                                          className={`mt-1 text-[10px] leading-none ${
+                                          className={`mt-1 text-xs leading-none ${
                                             active
-                                              ? 'text-primary-foreground/80'
+                                              ? 'text-primary-foreground'
                                               : 'text-muted-foreground'
                                           }`}
                                         >
                                           {weekdayLabel(day)}
                                         </span>
                                         {endpointLabel && (
-                                          <span className="mt-1 rounded-full bg-primary-foreground/20 px-1.5 text-[9px] leading-4">
+                                          <span className="mt-1 rounded-full bg-primary-foreground/20 px-1.5 text-xs leading-4">
                                             {endpointLabel}
                                           </span>
                                         )}
@@ -1110,7 +1161,7 @@ export function TravelPage() {
                                               <span className="min-w-0 flex-1 truncate text-sm font-medium">
                                                 {d.place_name}
                                               </span>
-                                              <span className="shrink-0 text-[10px] text-muted-foreground/70">
+                                              <span className="shrink-0 text-xs text-muted-foreground">
                                                 {d.count} 张
                                               </span>
                                             </div>
@@ -1178,7 +1229,7 @@ export function TravelPage() {
                   {hasExpenseFilter && (
                     <button
                       type="button"
-                      className="shrink-0 text-[11px] text-primary"
+                      className="inline-flex h-11 shrink-0 items-center rounded-xl px-3 text-xs font-medium text-primary transition-colors active:bg-muted"
                       onClick={clearExpenseFilters}
                     >
                       清除
@@ -1189,17 +1240,17 @@ export function TravelPage() {
                 {!billFilterOpen && hasExpenseFilter && (
                   <div className="flex flex-wrap gap-1.5">
                     {filterCategory !== 'all' && (
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
                         {CATEGORY_LABEL[filterCategory] ?? filterCategory}
                       </span>
                     )}
                     {filterCity !== 'all' && (
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
                         {filterCity}
                       </span>
                     )}
                     {(filterFrom || filterTo) && (
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
                         {filterFrom || '不限'} ~ {filterTo || '不限'}
                       </span>
                     )}
@@ -1211,26 +1262,30 @@ export function TravelPage() {
                     <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
+                        aria-pressed={filterCategory === 'all'}
                         onClick={() => setFilterCategory('all')}
-                        className={`rounded-xl px-2.5 py-1 text-xs font-medium transition-colors ${
+                        className={`inline-flex min-h-11 items-center gap-1 rounded-xl px-3.5 py-2 text-[13px] font-medium transition-colors ${
                           filterCategory === 'all'
                             ? 'bg-primary text-primary-foreground'
                             : 'bg-muted text-muted-foreground hover:bg-muted/70'
                         }`}
                       >
+                        {filterCategory === 'all' && <CheckIcon className="h-4 w-4" />}
                         全部
                       </button>
                       {CATEGORY_OPTIONS.map((c) => (
                         <button
                           key={c}
                           type="button"
+                          aria-pressed={filterCategory === c}
                           onClick={() => setFilterCategory(c)}
-                          className={`rounded-xl px-2.5 py-1 text-xs font-medium transition-colors ${
+                          className={`inline-flex min-h-11 items-center gap-1 rounded-xl px-3.5 py-2 text-[13px] font-medium transition-colors ${
                             filterCategory === c
                               ? 'bg-primary text-primary-foreground'
                               : 'bg-muted text-muted-foreground hover:bg-muted/70'
                           }`}
                         >
+                          {filterCategory === c && <CheckIcon className="h-4 w-4" />}
                           {CATEGORY_LABEL[c]}
                         </button>
                       ))}
@@ -1238,7 +1293,7 @@ export function TravelPage() {
 
                     <div className="grid grid-cols-2 gap-2">
                       <div className="col-span-2 space-y-1">
-                        <span className="text-[11px] text-muted-foreground">城市</span>
+                        <span className="text-xs text-muted-foreground">城市</span>
                         <select
                           value={filterCity}
                           onChange={(e) => setFilterCity(e.target.value)}
@@ -1253,7 +1308,7 @@ export function TravelPage() {
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[11px] text-muted-foreground">开始日期</span>
+                        <span className="text-xs text-muted-foreground">开始日期</span>
                         <Input
                           type="date"
                           value={filterFrom}
@@ -1263,7 +1318,7 @@ export function TravelPage() {
                         />
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[11px] text-muted-foreground">结束日期</span>
+                        <span className="text-xs text-muted-foreground">结束日期</span>
                         <Input
                           type="date"
                           value={filterTo}
@@ -1326,7 +1381,7 @@ export function TravelPage() {
               onCancel={() => setTripFormOpen(false)}
               submitting={tripSaving}
             />
-          ) : (
+          ) : allTrips.length > 0 ? (
             <Button
               variant="outline"
               className="w-full rounded-xl"
@@ -1335,12 +1390,22 @@ export function TravelPage() {
               <PlusIcon className="mr-1 h-4 w-4" />
               新建行程
             </Button>
-          )}
+          ) : null}
 
           {allTrips.length === 0 ? (
             <EmptyState
               text="还没有行程"
               hint="设定一个日期区间，就能汇总这段时间的行程花费"
+              action={
+                <Button
+                  variant="outline"
+                  className="rounded-xl"
+                  onClick={() => setTripFormOpen(true)}
+                >
+                  <PlusIcon className="h-4 w-4" />
+                  新建行程
+                </Button>
+              }
             />
           ) : (
             <div className="space-y-2">
@@ -1372,10 +1437,10 @@ export function TravelPage() {
                       <button
                         type="button"
                         aria-label="删除行程"
-                        className="rounded p-1 text-muted-foreground hover:text-destructive"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
                         onClick={(ev) => {
                           ev.stopPropagation();
-                          void removeTrip(trip);
+                          setTripToDelete(trip);
                         }}
                       >
                         <TrashIcon className="h-4 w-4" />
@@ -1417,7 +1482,7 @@ export function TravelPage() {
                 {tripEditing ? (
                   <>
                     <DialogTitle className="sr-only">编辑行程</DialogTitle>
-                    <div className="space-y-2 pr-8">
+                    <div className="space-y-2 pr-10">
                       <Input
                         id="trip-edit-name"
                         autoFocus
@@ -1449,7 +1514,7 @@ export function TravelPage() {
                     </div>
                   </>
                 ) : (
-                  <DialogTitle className="truncate pr-8">
+                  <DialogTitle className="truncate pr-10">
                     <button
                       type="button"
                       className="block max-w-full cursor-pointer truncate text-left underline decoration-dotted decoration-1 underline-offset-4 decoration-muted-foreground/50 transition-colors hover:text-primary hover:decoration-primary"
@@ -1556,7 +1621,7 @@ export function TravelPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog
+      <ResponsiveFormDialog
         open={billFormOpen}
         onOpenChange={(v) => {
           if (!v) {
@@ -1564,33 +1629,25 @@ export function TravelPage() {
             setEditingExpense(null);
           }
         }}
+        title={editingExpense ? '修改花费' : '记一笔花费'}
+        description={editingExpense ? '修改后统计会自动更新' : '记录一笔旅行花费'}
       >
-        <DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="pr-8">
-              {editingExpense ? '修改花费' : '记一笔花费'}
-            </DialogTitle>
-            <DialogDescription>
-              {editingExpense ? '修改后统计会自动更新' : '记录一笔旅行花费'}
-            </DialogDescription>
-          </DialogHeader>
-          <TravelExpenseForm
-            key={editingExpense ? editingExpense.id : 'new-bill'}
-            cityOptions={cityOptions}
-            hasPartner={!!partner}
-            initial={editingExpense ? expenseToInitial(editingExpense) : undefined}
-            hideTitle
-            onSubmit={(v) =>
-              editingExpense ? updateExpense(editingExpense.id, v) : createExpense(v)
-            }
-            onCancel={() => {
-              setBillFormOpen(false);
-              setEditingExpense(null);
-            }}
-            submitting={expenseSaving}
-          />
-        </DialogContent>
-      </Dialog>
+        <TravelExpenseForm
+          key={editingExpense ? editingExpense.id : 'new-bill'}
+          cityOptions={cityOptions}
+          hasPartner={!!partner}
+          initial={editingExpense ? expenseToInitial(editingExpense) : undefined}
+          hideTitle
+          onSubmit={(v) =>
+            editingExpense ? updateExpense(editingExpense.id, v) : createExpense(v)
+          }
+          onCancel={() => {
+            setBillFormOpen(false);
+            setEditingExpense(null);
+          }}
+          submitting={expenseSaving}
+        />
+      </ResponsiveFormDialog>
 
       <Dialog
         open={!!expenseToDelete}
@@ -1600,7 +1657,7 @@ export function TravelPage() {
       >
         <DialogContent className="rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="pr-8">删除这笔花费？</DialogTitle>
+            <DialogTitle className="pr-10">删除这笔花费？</DialogTitle>
             <DialogDescription>
               {expenseToDelete
                 ? `${dayOf(expenseToDelete.spent_at)} · ${expenseToDelete.city_name} · ${
@@ -1627,6 +1684,44 @@ export function TravelPage() {
               onClick={() => void confirmDeleteExpense()}
             >
               {expenseDeleting ? '删除中…' : '删除'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!tripToDelete}
+        onOpenChange={(v) => {
+          if (!v && !tripDeleting) setTripToDelete(null);
+        }}
+      >
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="pr-10">删除这个行程？</DialogTitle>
+            <DialogDescription>
+              {tripToDelete
+                ? `${tripToDelete.name}（${tripToDelete.start_date.slice(0, 10)} ~ ${tripToDelete.end_date.slice(0, 10)}）`
+                : ''}
+              <br />
+              行程删除后无法恢复，但已记录的花费会保留。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-row justify-end gap-2">
+            <Button
+              variant="outline"
+              className="rounded-xl"
+              disabled={tripDeleting}
+              onClick={() => setTripToDelete(null)}
+            >
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              className="rounded-xl"
+              disabled={tripDeleting}
+              onClick={() => void confirmDeleteTrip()}
+            >
+              {tripDeleting ? '删除中…' : '删除'}
             </Button>
           </DialogFooter>
         </DialogContent>

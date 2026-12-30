@@ -77,7 +77,7 @@ function StarRating({
           className="rounded p-0.5"
         >
           {n <= value ? (
-            <StarSolidIcon className="h-6 w-6 text-amber-400" />
+            <StarSolidIcon className="h-6 w-6 text-amber-500 dark:text-amber-400" />
           ) : (
             <StarIcon className="h-6 w-6 text-muted-foreground" />
           )}
@@ -237,7 +237,7 @@ export function FormDialog({
 
       <DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="pr-10">{title}</DialogTitle>
           {/* Radix 要求 DialogContent 必须有 description，否则控制台会警告。
               没传 description 时用 sr-only 的占位文案兜底（只给读屏器听，不显示）。 */}
           {description ? (

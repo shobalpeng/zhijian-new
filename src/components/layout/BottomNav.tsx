@@ -14,7 +14,7 @@ import {
   QueueListIcon,
   UserIcon,
 } from '@heroicons/react/24/outline';
-import { Sheet, SheetContent } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { usePendingCount } from '@/hooks/use-pending-count';
 
@@ -22,7 +22,7 @@ function Badge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
     <span
-      className="absolute -right-1.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium leading-none text-destructive-foreground"
+      className="absolute -right-1.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-xs font-medium leading-none text-destructive-foreground"
       aria-label={`${count} 项待确认`}
     >
       {count > 99 ? '99+' : count}
@@ -119,6 +119,8 @@ export function BottomNav() {
              现在面板恢复实底色，格子改用 muted 做"凹槽"，浅色/深色都有明确层次。 */
           className="mx-auto max-w-lg gap-0 rounded-t-2xl border-none px-4 pb-[calc(1.5rem_+_env(safe-area-inset-bottom))] shadow-none"
         >
+          <SheetTitle className="sr-only">新建</SheetTitle>
+          <SheetDescription className="sr-only">选择要新建的记录类型</SheetDescription>
           <div className="grid grid-cols-4 gap-3">
             {CREATE_ACTIONS.map((action) => (
               <button

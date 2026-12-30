@@ -17,7 +17,7 @@ import { useInteractiveItems } from '@/hooks/use-interactive-items';
 import { COLLECTION_ID, fileUrl, formatDateTimeShort } from '@/lib/format';
 import { KIND_CONFIG, STATUS_META } from './config';
 import type { InteractiveItem, InteractiveKind, TaskStatus } from '@/lib/types';
-import { LoadMoreButton } from '@/components/common/list-parts';
+import { EmptyState, LoadMoreButton, LoadingText } from '@/components/common/list-parts';
 
 function ItemImage({ item, kind }: { item: InteractiveItem; kind: InteractiveKind }) {
   if (!item.image) return null;
@@ -38,13 +38,13 @@ function ItemTimes({ item }: { item: InteractiveItem }) {
         {item.creatorName || '我'} 发起 · {formatDateTimeShort(item.created_at)} 发布
       </p>
       {item.submitted_at && (
-        <p className="text-[11px] text-muted-foreground/80">
+        <p className="text-xs text-muted-foreground">
           {formatDateTimeShort(item.submitted_at)} 已提交
           {item.confirmed_at && ` · ${formatDateTimeShort(item.confirmed_at)} 已完成`}
         </p>
       )}
       {!item.submitted_at && item.confirmed_at && (
-        <p className="text-[11px] text-muted-foreground/80">
+        <p className="text-xs text-muted-foreground">
           {formatDateTimeShort(item.confirmed_at)} 已完成
         </p>
       )}
@@ -123,7 +123,7 @@ function ItemCard({
 
           <div className="flex items-end justify-between gap-2">
             <ItemTimes item={item} />
-            <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground/60">
+            <span className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
               详情
               <ChevronRightIcon className="h-3 w-3" />
             </span>
@@ -258,9 +258,19 @@ export function InteractiveBoard({ kind }: { kind: InteractiveKind }) {
         {TAB_VALUES.map((value) => (
           <TabsContent key={value} value={value} className="space-y-3 pt-2">
             {loading && items.length === 0 ? (
-              <p className="text-sm text-muted-foreground">加载中…</p>
+              <LoadingText rows={2} />
             ) : groups[value].length === 0 ? (
-              <p className="text-sm text-muted-foreground">{emptyText[value]}</p>
+              <EmptyState
+                text={emptyText[value]}
+                action={
+                  <Button asChild className="rounded-xl">
+                    <Link to={`/${kind}/new`}>
+                      <PlusIcon className="h-4 w-4" />
+                      {cfg.createLabel}
+                    </Link>
+                  </Button>
+                }
+              />
             ) : (
               groups[value].map((item) => (
                 <ItemCard key={item.id} item={item} kind={kind} meId={meId} actions={actions} />

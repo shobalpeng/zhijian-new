@@ -34,6 +34,10 @@ export function WanderFormPage() {
 
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
+  const [errors, setErrors] = useState<{ location?: string; date?: string }>({});
+  const clearError = (key: 'location' | 'date') => {
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -55,10 +59,11 @@ export function WanderFormPage() {
   }, [id]);
 
   const submit = async () => {
-    if (!location.trim() || !date) {
-      toast.error('请填写地点和日期');
-      return;
-    }
+    const next: { location?: string; date?: string } = {};
+    if (!location.trim()) next.location = '请填写地点';
+    if (!date) next.date = '请选择日期';
+    setErrors(next);
+    if (next.location || next.date) return;
     setSubmitting(true);
     try {
       const fd = new FormData();
@@ -94,25 +99,34 @@ export function WanderFormPage() {
       title={isEdit ? '编辑漫游' : '记录漫游'}
       onSubmit={submit}
       submitLabel={isEdit ? '保存修改' : '记录'}
-      disabled={!location.trim() || !date}
       submitting={submitting}
       submittingLabel={isEdit ? '保存中…' : '记录中…'}
     >
-      <Field label="地点 *" htmlFor="wander-location">
+      <Field label="地点 *" htmlFor="wander-location" error={errors.location}>
         <Input
           id="wander-location"
           value={location}
-          onChange={(e) => setLocation(e.target.value)}
+          aria-invalid={!!errors.location}
+          aria-describedby={errors.location ? 'wander-location-error' : undefined}
+          onChange={(e) => {
+            setLocation(e.target.value);
+            clearError('location');
+          }}
           placeholder="如：西湖"
         />
       </Field>
 
-      <Field label="日期 *" htmlFor="wander-date">
+      <Field label="日期 *" htmlFor="wander-date" error={errors.date}>
         <Input
           id="wander-date"
           type="date"
           value={date}
-          onChange={(e) => setDate(e.target.value)}
+          aria-invalid={!!errors.date}
+          aria-describedby={errors.date ? 'wander-date-error' : undefined}
+          onChange={(e) => {
+            setDate(e.target.value);
+            clearError('date');
+          }}
         />
       </Field>
 

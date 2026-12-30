@@ -17,7 +17,7 @@
     --popover: oklch(1 0 0);
     --popover-foreground: oklch(0.145 0 0);
     --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
+    --muted-foreground: oklch(0.53 0 0);
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
     --destructive: oklch(0.58 0.22 27);
@@ -88,11 +88,11 @@
 }
 
 .color-green {
-    --primary: oklch(0.52 0.21 154.5);
+    --primary: oklch(0.49 0.21 154.5);
     --primary-foreground: oklch(0.98 0.01 154.5);
     --secondary: oklch(0.95 0.02 154.5);
     --secondary-foreground: oklch(0.2 0.02 154.5);
-    --chart-1: oklch(0.52 0.21 154.5);
+    --chart-1: oklch(0.49 0.21 154.5);
     --chart-2: oklch(0.45 0.18 154.5);
     --chart-3: oklch(0.38 0.15 154.5);
     --chart-4: oklch(0.32 0.12 154.5);
@@ -104,12 +104,12 @@
     --sidebar-accent: oklch(0.96 0 0);
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.52 0.21 154.5);
+    --sidebar-ring: oklch(0.49 0.21 154.5);
 }
 
 .color-green.dark {
     --primary: oklch(0.6 0.19 154.5);
-    --primary-foreground: oklch(0.98 0.01 154.5);
+    --primary-foreground: oklch(0.145 0.02 154.5);
     --secondary: oklch(0.27 0.02 154.5);
     --secondary-foreground: oklch(0.985 0 0);
     --sidebar: oklch(0.205 0 0);
@@ -144,7 +144,7 @@
 
 .color-red.dark {
     --primary: oklch(0.63 0.2 18);
-    --primary-foreground: oklch(0.98 0.01 18);
+    --primary-foreground: oklch(0.145 0.02 18);
     --secondary: oklch(0.27 0.02 18);
     --secondary-foreground: oklch(0.985 0 0);
     --sidebar: oklch(0.205 0 0);
@@ -158,11 +158,11 @@
 }
 
 /* 粉色主题（默认配色）：玫瑰粉，对齐品牌 Logo
-   L 由 0.617 降到 0.58 —— 原值 #DD4864 在白底上只有 4.05:1，按钮白字与
-   小字链接都过不了 WCAG AA(4.5)，降到 #D03B59 后是 4.72:1，肉眼几乎无差别。
+   L 由 0.617 降到 0.56 —— 原值 #DD4864 在白底上只有 4.05:1，按钮白字与
+   小字链接都过不了 WCAG AA(4.5)，降到 #C93454 后对白约 5.3:1、对灰底约 4.6:1。
    按钮前景用纯白（0.985 会白白损失 0.2 个对比点）。 */
 .color-pink {
-    --primary: oklch(0.58 0.185 13.4);
+    --primary: oklch(0.56 0.185 13.4);
     --primary-foreground: oklch(1 0 0);
     --secondary: oklch(0.96 0.02 13.4);
     --secondary-foreground: oklch(0.2 0.02 13.4);
@@ -311,4 +311,15 @@
   html {
     @apply font-sans;
     }
+}
+/* 减少动态效果：系统开启 Reduce Motion 时停用装饰性动画/过渡 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

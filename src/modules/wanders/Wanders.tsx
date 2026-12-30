@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { MapIcon, PencilIcon, TrashIcon } from '@heroicons/react/24/outline';
@@ -5,6 +6,16 @@ import { useCollection } from '@/hooks/use-collection';
 import { EmptyState, LoadMoreButton, LoadingText, PageHeader } from '@/components/common/list-parts';
 import { ImageCarousel } from '@/components/common/image-carousel';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Card, CardContent } from '@/components/ui/card';
 import { COLLECTION_ID, formatDate, imageUrls } from '@/lib/format';
 
@@ -21,12 +32,20 @@ export function WandersPage() {
   const navigate = useNavigate();
   const list = useCollection<Wander>('wanders', { sort: '-date' });
 
-  const remove = async (w: Wander) => {
+  const [deleteTarget, setDeleteTarget] = useState<Wander | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmRemove = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await list.remove(w.id);
+      await list.remove(deleteTarget.id);
       toast.success('已删除');
+      setDeleteTarget(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -34,7 +53,7 @@ export function WandersPage() {
     <div className="space-y-4 pb-4">
       <PageHeader
         title="城市漫游"
-        subtitle={`共 ${list.records.length} 次`}
+        subtitle={`共 ${list.total} 次`}
         action={
           <Button asChild className="rounded-xl">
             <Link to="/wanders/new">新增</Link>
@@ -45,7 +64,14 @@ export function WandersPage() {
       {list.loading && list.records.length === 0 ? (
         <LoadingText />
       ) : list.records.length === 0 ? (
-        <EmptyState text="还没有漫游记录，记一次吧" />
+        <EmptyState
+          text="还没有漫游记录，记一次吧"
+          action={
+            <Button asChild className="rounded-xl">
+              <Link to="/wanders/new">记一次</Link>
+            </Button>
+          }
+        />
       ) : (
         <div className="space-y-3">
           {list.records.map((w) => (
@@ -73,7 +99,8 @@ export function WandersPage() {
                       size="icon"
                       variant="ghost"
                       className="rounded-xl text-muted-foreground"
-                      onClick={() => void remove(w)}
+                      aria-label="删除"
+                      onClick={() => setDeleteTarget(w)}
                     >
                       <TrashIcon className="h-4 w-4" />
                     </Button>
@@ -99,6 +126,40 @@ export function WandersPage() {
           loading={list.loadingMore}
           onClick={() => void list.loadMore()}
         />
+
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除这条漫游记录？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget?.location ? '「' + deleteTarget.location + '」' : ''}
+              <br />
+              删除后无法恢复。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl" disabled={deleting}>
+              取消
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              className="rounded-xl"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmRemove();
+              }}
+            >
+              {deleting ? '删除中…' : '删除'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

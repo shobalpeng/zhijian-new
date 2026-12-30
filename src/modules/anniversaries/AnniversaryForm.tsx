@@ -77,6 +77,15 @@ export function AnniversaryFormPage() {
 
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
+  const [errors, setErrors] = useState<{
+    name?: string;
+    date?: string;
+    days?: string;
+    time?: string;
+  }>({});
+  const clearError = (key: 'name' | 'date' | 'days' | 'time') => {
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
 
   useEffect(() => {
     if (!id) return;
@@ -106,21 +115,20 @@ export function AnniversaryFormPage() {
   }, [id]);
 
   const submit = async () => {
-    if (!name.trim() || !date) {
-      toast.error('请填写名称和日期');
-      return;
+    const next: { name?: string; date?: string; days?: string; time?: string } = {};
+    if (!name.trim()) {
+      next.name = kind === 'birthday' ? '请填写姓名' : '请填写名称';
     }
+    if (!date) next.date = '请选择日期';
     const daysNum = Number(notifyDays);
     if (notifyEnabled) {
       if (!Number.isInteger(daysNum) || daysNum < 1 || daysNum > 365) {
-        toast.error('提前天数需为 1~365 的整数');
-        return;
+        next.days = '提前天数需为 1~365 的整数';
       }
-      if (!notifyTime) {
-        toast.error('请选择提醒时间');
-        return;
-      }
+      if (!notifyTime) next.time = '请选择提醒时间';
     }
+    setErrors(next);
+    if (next.name || next.date || next.days || next.time) return;
     setSubmitting(true);
     try {
       const pinnedEffective = kind !== 'birthday' && isPinned;
@@ -186,15 +194,23 @@ export function AnniversaryFormPage() {
       }
       onSubmit={submit}
       submitLabel={isEdit ? '保存修改' : kind === 'birthday' ? '添加生日' : '添加纪念日'}
-      disabled={!name.trim() || !date}
       submitting={submitting}
       submittingLabel={isEdit ? '保存中…' : '添加中…'}
     >
-      <Field label={kind === 'birthday' ? '姓名 *' : '名称 *'} htmlFor="anniv-name">
+      <Field
+        label={kind === 'birthday' ? '姓名 *' : '名称 *'}
+        htmlFor="anniv-name"
+        error={errors.name}
+      >
         <Input
           id="anniv-name"
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          aria-invalid={!!errors.name}
+          aria-describedby={errors.name ? 'anniv-name-error' : undefined}
+          onChange={(e) => {
+            setName(e.target.value);
+            clearError('name');
+          }}
           placeholder={kind === 'birthday' ? '如：张三' : '如：在一起纪念日'}
         />
       </Field>
@@ -224,12 +240,17 @@ export function AnniversaryFormPage() {
         </div>
       </Field>
 
-      <Field label="日期 *" htmlFor="anniv-date">
+      <Field label="日期 *" htmlFor="anniv-date" error={errors.date}>
         <Input
           id="anniv-date"
           type="date"
           value={date}
-          onChange={(e) => setDate(e.target.value)}
+          aria-invalid={!!errors.date}
+          aria-describedby={errors.date ? 'anniv-date-error' : undefined}
+          onChange={(e) => {
+            setDate(e.target.value);
+            clearError('date');
+          }}
         />
       </Field>
 
@@ -281,14 +302,25 @@ export function AnniversaryFormPage() {
                 max={365}
                 step={1}
                 value={notifyDays}
-                onChange={(e) => setNotifyDays(e.target.value)}
+                aria-invalid={!!errors.days}
+                aria-describedby={errors.days ? 'anniv-notify-days-error' : undefined}
+                onChange={(e) => {
+                  setNotifyDays(e.target.value);
+                  clearError('days');
+                }}
                 placeholder="7"
               />
               <span className="shrink-0 text-sm text-muted-foreground">天</span>
             </div>
-            <p className="text-xs text-muted-foreground">
-              距纪念日小于等于该天数后，每天到点提醒直到当天；1~365，默认 7 天
-            </p>
+            {errors.days ? (
+              <p id="anniv-notify-days-error" role="alert" className="text-xs text-destructive">
+                {errors.days}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                距纪念日小于等于该天数后，每天到点提醒直到当天；1~365，默认 7 天
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -297,9 +329,20 @@ export function AnniversaryFormPage() {
               id="anniv-notify-time"
               type="time"
               value={notifyTime}
-              onChange={(e) => setNotifyTime(e.target.value)}
+              aria-invalid={!!errors.time}
+              aria-describedby={errors.time ? 'anniv-notify-time-error' : undefined}
+              onChange={(e) => {
+                setNotifyTime(e.target.value);
+                clearError('time');
+              }}
             />
-            <p className="text-xs text-muted-foreground">按北京时间推送，默认 09:00</p>
+            {errors.time ? (
+              <p id="anniv-notify-time-error" role="alert" className="text-xs text-destructive">
+                {errors.time}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">按北京时间推送，默认 09:00</p>
+            )}
           </div>
 
           <div className="space-y-2">

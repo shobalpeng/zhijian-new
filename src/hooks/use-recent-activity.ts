@@ -17,12 +17,10 @@ export interface RecentActivity {
 export function useRecentActivity(limit = 3) {
   const { user } = useAuth();
   const [items, setItems] = useState<RecentActivity[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!user?.id) {
-      setItems([]);
-      return;
-    }
+    if (!user?.id) return;
     let cancelled = false;
 
     const load = async () => {
@@ -55,13 +53,18 @@ export function useRecentActivity(limit = 3) {
           .sort((a, b) => (Date.parse(b.time.replace(' ', 'T')) || 0) - (Date.parse(a.time.replace(' ', 'T')) || 0))
           .slice(0, limit),
       );
+      setLoading(false);
     };
 
-    void load();
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setLoading(true);
+      return load();
+    });
     return () => {
       cancelled = true;
     };
   }, [user?.id, limit]);
 
-  return items;
+  return { items: user?.id ? items : [], loading: user?.id ? loading : false };
 }

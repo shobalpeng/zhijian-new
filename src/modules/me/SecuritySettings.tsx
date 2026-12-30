@@ -18,20 +18,20 @@ export function SecuritySettingsPage() {
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<{ old?: string; password?: string; confirm?: string }>({});
+  const clearError = (key: 'old' | 'password' | 'confirm') => {
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
 
   const submit = async () => {
-    if (!oldPassword || !password) {
-      toast.error('请填写原密码与新密码');
-      return;
-    }
-    if (password.length < 8) {
-      toast.error('新密码至少 8 位');
-      return;
-    }
-    if (password !== passwordConfirm) {
-      toast.error('两次输入的新密码不一致');
-      return;
-    }
+    const next: { old?: string; password?: string; confirm?: string } = {};
+    if (!oldPassword) next.old = '请输入原密码';
+    if (!password) next.password = '请输入新密码';
+    else if (password.length < 8) next.password = '新密码至少 8 位';
+    if (!passwordConfirm) next.confirm = '请再次输入新密码';
+    else if (password !== passwordConfirm) next.confirm = '两次输入的新密码不一致';
+    setErrors(next);
+    if (next.old || next.password || next.confirm) return;
     setBusy(true);
     try {
       await pb.collection('users').update(user!.id, {
@@ -81,9 +81,19 @@ export function SecuritySettingsPage() {
               type="password"
               autoComplete="current-password"
               value={oldPassword}
-              onChange={(e) => setOldPassword(e.target.value)}
+              aria-invalid={!!errors.old}
+              aria-describedby={errors.old ? 'old-password-error' : undefined}
+              onChange={(e) => {
+                setOldPassword(e.target.value);
+                clearError('old');
+              }}
               placeholder="当前使用的密码"
             />
+            {errors.old && (
+              <p id="old-password-error" role="alert" className="text-xs text-destructive">
+                {errors.old}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -93,9 +103,19 @@ export function SecuritySettingsPage() {
               type="password"
               autoComplete="new-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              aria-invalid={!!errors.password}
+              aria-describedby={errors.password ? 'new-password-error' : undefined}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                clearError('password');
+              }}
               placeholder="至少 8 位字符"
             />
+            {errors.password && (
+              <p id="new-password-error" role="alert" className="text-xs text-destructive">
+                {errors.password}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -105,14 +125,24 @@ export function SecuritySettingsPage() {
               type="password"
               autoComplete="new-password"
               value={passwordConfirm}
-              onChange={(e) => setPasswordConfirm(e.target.value)}
+              aria-invalid={!!errors.confirm}
+              aria-describedby={errors.confirm ? 'confirm-password-error' : undefined}
+              onChange={(e) => {
+                setPasswordConfirm(e.target.value);
+                clearError('confirm');
+              }}
               placeholder="再输入一次新密码"
             />
+            {errors.confirm && (
+              <p id="confirm-password-error" role="alert" className="text-xs text-destructive">
+                {errors.confirm}
+              </p>
+            )}
           </div>
 
           <Button
             className="w-full rounded-xl"
-            disabled={busy || !oldPassword || !password || !passwordConfirm}
+            disabled={busy}
             onClick={() => void submit()}
           >
             {busy ? '保存中…' : '保存'}

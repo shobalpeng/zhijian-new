@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArchiveBoxIcon, PencilIcon, TrashIcon } from '@heroicons/react/24/outline';
@@ -5,6 +6,16 @@ import { useCollection } from '@/hooks/use-collection';
 import { CoverImage, EmptyState, LoadMoreButton, LoadingText, PageHeader } from '@/components/common/list-parts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { COLLECTION_ID, formatDate, formatMoney, today } from '@/lib/format';
@@ -46,12 +57,20 @@ export function ItemsPage() {
   const navigate = useNavigate();
   const list = useCollection<Item>('items', { sort: '-date' });
 
-  const remove = async (it: Item) => {
+  const [deleteTarget, setDeleteTarget] = useState<Item | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmRemove = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await list.remove(it.id);
+      await list.remove(deleteTarget.id);
       toast.success('已删除');
+      setDeleteTarget(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -64,7 +83,8 @@ export function ItemsPage() {
     }
   };
 
-  const totalPerDay = list.records
+  const allItems = list.allRecords.length > 0 ? list.allRecords : list.records;
+  const totalPerDay = allItems
     .filter((i) => i.status === 'active')
     .reduce((s, i) => s + dailyCost(i).perDay, 0);
 
@@ -72,7 +92,7 @@ export function ItemsPage() {
     <div className="space-y-4 pb-4">
       <PageHeader
         title="日均成本"
-        subtitle={`共 ${list.records.length} 件 · 在用合计 ${formatMoney(Math.round(totalPerDay * 100) / 100)}/天`}
+        subtitle={`共 ${allItems.length} 件 · 在用合计 ${formatMoney(Math.round(totalPerDay * 100) / 100)}/天`}
         action={
           <Button asChild className="rounded-xl">
             <Link to="/items/new">新增</Link>
@@ -98,7 +118,14 @@ export function ItemsPage() {
             return (
               <TabsContent key={status} value={status} className="space-y-3 pt-2">
                 {rows.length === 0 ? (
-                  <EmptyState text={status === 'active' ? '还没有在用的物品' : '还没有退役的物品'} />
+                  <EmptyState
+                    text={status === 'active' ? '还没有在用的物品' : '还没有退役的物品'}
+                    action={
+                      <Button asChild className="rounded-xl">
+                        <Link to="/items/new">新增物品</Link>
+                      </Button>
+                    }
+                  />
                 ) : (
                   rows.map((it) => {
                     const { days, perDay } = dailyCost(it);
@@ -107,7 +134,8 @@ export function ItemsPage() {
                         key={it.id}
                         className={`rounded-2xl border-l-4 ${CATEGORY_BAR[it.category] ?? CATEGORY_BAR['其他']}`}
                       >
-                        <CardContent className="flex items-start gap-3 pt-4">
+                        <CardContent className="space-y-1 pt-4">
+                          <div className="flex items-start gap-3">
                           <CoverImage
                             collectionId={COLLECTION_ID.items}
                             recordId={it.id}
@@ -135,36 +163,39 @@ export function ItemsPage() {
                               {`¥${perDay.toFixed(2)}`}
                             </span>
                             <span className="text-xs text-muted-foreground">/天</span>
-                            <div className="mt-1 flex items-center gap-1">
-                              {it.status === 'active' && (
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-8 w-8 rounded-xl text-muted-foreground"
-                                  aria-label="标记退役"
-                                  onClick={() => void retire(it)}
-                                >
-                                  <ArchiveBoxIcon className="h-4 w-4" />
-                                </Button>
-                              )}
+                          </div>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-0.5">
+                            {it.status === 'active' && (
                               <Button
                                 size="icon"
                                 variant="ghost"
-                                className="h-8 w-8 rounded-xl text-muted-foreground"
-                                aria-label="编辑"
-                                onClick={() => navigate(`/items/${it.id}/edit`)}
+                                className="h-11 w-11 rounded-xl text-muted-foreground"
+                                aria-label="标记退役"
+                                onClick={() => void retire(it)}
                               >
-                                <PencilIcon className="h-4 w-4" />
+                                <ArchiveBoxIcon className="h-4 w-4" />
                               </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-8 w-8 rounded-xl text-muted-foreground"
-                                onClick={() => void remove(it)}
-                              >
-                                <TrashIcon className="h-4 w-4" />
-                              </Button>
-                            </div>
+                            )}
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-11 w-11 rounded-xl text-muted-foreground"
+                              aria-label="编辑"
+                              onClick={() => navigate(`/items/${it.id}/edit`)}
+                            >
+                              <PencilIcon className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-11 w-11 rounded-xl text-muted-foreground"
+                              aria-label="删除"
+                              onClick={() => setDeleteTarget(it)}
+                            >
+                              <TrashIcon className="h-4 w-4" />
+                            </Button>
                           </div>
                         </CardContent>
                       </Card>
@@ -184,6 +215,40 @@ export function ItemsPage() {
           loading={list.loadingMore}
           onClick={() => void list.loadMore()}
         />
+
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除这个物品？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget?.name ? '「' + deleteTarget.name + '」' : ''}
+              <br />
+              删除后无法恢复。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl" disabled={deleting}>
+              取消
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              className="rounded-xl"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmRemove();
+              }}
+            >
+              {deleting ? '删除中…' : '删除'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

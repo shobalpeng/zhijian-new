@@ -45,6 +45,7 @@ export function FormPage({
       </header>
 
       <form
+        noValidate
         className="flex flex-col gap-5"
         onSubmit={(e) => {
           e.preventDefault();
@@ -64,18 +65,29 @@ export function FormPage({
   );
 }
 
-/** 字段容器：label + 控件，统一间距 */
-export function Field({ label, htmlFor, hint, children }: {
+/** 字段容器：label + 控件，统一间距；校验失败时在字段下方显示错误 */
+export function Field({ label, htmlFor, hint, error, children }: {
   label: ReactNode;
   htmlFor?: string;
   hint?: string;
+  error?: string;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-2">
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {error ? (
+        <p
+          id={htmlFor ? `${htmlFor}-error` : undefined}
+          role="alert"
+          className="text-xs text-destructive"
+        >
+          {error}
+        </p>
+      ) : (
+        hint && <p className="text-xs text-muted-foreground">{hint}</p>
+      )}
     </div>
   );
 }

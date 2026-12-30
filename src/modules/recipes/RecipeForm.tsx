@@ -34,6 +34,7 @@ export function RecipeFormPage() {
 
   const [loading, setLoading] = useState(isEdit);
   const [submitting, setSubmitting] = useState(false);
+  const [titleError, setTitleError] = useState('');
 
   useEffect(() => {
     if (!id) return;
@@ -58,7 +59,7 @@ export function RecipeFormPage() {
 
   const submit = async () => {
     if (!title.trim()) {
-      toast.error('请输入菜名');
+      setTitleError('请输入菜名');
       return;
     }
     setSubmitting(true);
@@ -93,15 +94,19 @@ export function RecipeFormPage() {
       title={isEdit ? '编辑菜谱' : '添加菜谱'}
       onSubmit={submit}
       submitLabel={isEdit ? '保存修改' : '添加菜谱'}
-      disabled={!title.trim()}
       submitting={submitting}
       submittingLabel={isEdit ? '保存中…' : '添加中…'}
     >
-      <Field label="菜名 *" htmlFor="recipe-title">
+      <Field label="菜名 *" htmlFor="recipe-title" error={titleError || undefined}>
         <Input
           id="recipe-title"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          aria-invalid={!!titleError}
+          aria-describedby={titleError ? 'recipe-title-error' : undefined}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            if (titleError) setTitleError('');
+          }}
           placeholder="如：可乐鸡翅"
         />
       </Field>

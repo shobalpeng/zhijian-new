@@ -39,6 +39,7 @@ export function useAnniversarySummary() {
       return {
         pinned: null as PinnedAnniversary | null,
         upcoming: null as UpcomingAnniversary | null,
+        loading: list.loading,
       };
     }
 
@@ -65,6 +66,6 @@ export function useAnniversarySummary() {
       }
     }
 
-    return { pinned, upcoming };
-  }, [list.allRecords, list.records]);
+    return { pinned, upcoming, loading: list.loading };
+  }, [list.allRecords, list.records, list.loading]);
 }

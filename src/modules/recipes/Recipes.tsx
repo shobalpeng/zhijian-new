@@ -8,15 +8,18 @@ import { useAuth } from '@/components/auth-provider';
 import { useCollection } from '@/hooks/use-collection';
 import { CoverImage, EmptyState, LoadMoreButton, LoadingText, PageHeader } from '@/components/common/list-parts';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Card, CardContent } from '@/components/ui/card';
+import { ResponsiveFormDialog } from '@/components/common/responsive-dialog';
 import { COLLECTION_ID, daysBetween, formatDate, today } from '@/lib/format';
 
 interface Recipe {
@@ -46,9 +49,9 @@ function Stars({ value }: { value: number }) {
     <span className="flex items-center gap-0.5">
       {Array.from({ length: 5 }, (_, i) => i + 1).map((n) =>
         n <= value ? (
-          <StarSolidIcon key={n} className="h-4 w-4 text-amber-400" />
+          <StarSolidIcon key={n} className="h-4 w-4 text-amber-500 dark:text-amber-400" />
         ) : (
-          <StarIcon key={n} className="h-4 w-4 text-muted-foreground/40" />
+          <StarIcon key={n} className="h-4 w-4 text-muted-foreground/80" />
         ),
       )}
     </span>
@@ -65,9 +68,9 @@ function CookRating({
   return (
     <div className="flex items-center justify-center gap-1">
       {Array.from({ length: 5 }, (_, i) => i + 1).map((n) => (
-        <button key={n} type="button" aria-label={`${n} 分`} onClick={() => onChange(n)} className="rounded p-0.5">
+        <button key={n} type="button" aria-label={`${n} 分`} onClick={() => onChange(n)} className="inline-flex h-11 w-11 items-center justify-center rounded-xl">
           {n <= value ? (
-            <StarSolidIcon className="h-8 w-8 text-amber-400" />
+            <StarSolidIcon className="h-8 w-8 text-amber-500 dark:text-amber-400" />
           ) : (
             <StarIcon className="h-8 w-8 text-muted-foreground" />
           )}
@@ -115,12 +118,20 @@ export function RecipesPage() {
     }
   };
 
-  const remove = async (r: Recipe) => {
+  const [deleteTarget, setDeleteTarget] = useState<Recipe | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmRemove = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await recipes.remove(r.id);
+      await recipes.remove(deleteTarget.id);
       toast.success('已删除');
+      setDeleteTarget(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -128,7 +139,7 @@ export function RecipesPage() {
     <div className="space-y-4 pb-4">
       <PageHeader
         title="菜谱"
-        subtitle={`共 ${recipes.records.length} 道菜`}
+        subtitle={`共 ${recipes.total} 道菜`}
         action={
           <Button asChild className="rounded-xl">
             <Link to="/recipes/new">新增</Link>
@@ -139,7 +150,14 @@ export function RecipesPage() {
       {recipes.loading && recipes.records.length === 0 ? (
         <LoadingText />
       ) : recipes.records.length === 0 ? (
-        <EmptyState text="还没有菜谱，新增一道吧" />
+        <EmptyState
+          text="还没有菜谱，新增一道吧"
+          action={
+            <Button asChild className="rounded-xl">
+              <Link to="/recipes/new">新增菜谱</Link>
+            </Button>
+          }
+        />
       ) : (
         <div className="space-y-3">
           {recipes.records.map((r) => {
@@ -187,7 +205,8 @@ export function RecipesPage() {
                         size="icon"
                         variant="ghost"
                         className="rounded-xl text-muted-foreground"
-                        onClick={() => void remove(r)}
+                        aria-label="删除"
+                        onClick={() => setDeleteTarget(r)}
                       >
                         <TrashIcon className="h-4 w-4" />
                       </Button>
@@ -232,26 +251,23 @@ export function RecipesPage() {
             );
           })}
         </div>
-
       )}
 
+      <LoadMoreButton
+        hasMore={recipes.hasMore}
+        remaining={recipes.remaining}
+        loading={recipes.loadingMore}
+        onClick={() => void recipes.loadMore()}
+      />
+
       {/* 做菜评分 */}
-      <Dialog open={!!cooking} onOpenChange={(v) => !v && setCooking(null)}>
-        <DialogContent className="rounded-2xl">
-          <DialogHeader>
-            <DialogTitle>给「{cooking?.title}」打个分</DialogTitle>
-            <DialogDescription>记录后会自动更新做过次数、平均分与最近一次</DialogDescription>
-          </DialogHeader>
-          <div className="py-2">
-            <CookRating value={rating} onChange={setRating} />
-        <LoadMoreButton
-          hasMore={recipes.hasMore}
-          remaining={recipes.remaining}
-          loading={recipes.loadingMore}
-          onClick={() => void recipes.loadMore()}
-        />
-          </div>
-          <DialogFooter>
+      <ResponsiveFormDialog
+        open={!!cooking}
+        onOpenChange={(v) => !v && setCooking(null)}
+        title={`给「${cooking?.title}」打个分`}
+        description="记录后会自动更新做过次数、平均分与最近一次"
+        footer={
+          <>
             <Button variant="outline" className="rounded-xl" onClick={() => setCooking(null)}>
               取消
             </Button>
@@ -262,9 +278,47 @@ export function RecipesPage() {
             >
               记录
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        <div className="py-2">
+          <CookRating value={rating} onChange={setRating} />
+        </div>
+      </ResponsiveFormDialog>
+
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除这道菜谱？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget?.title ? '「' + deleteTarget.title + '」' : ''}
+              <br />
+              删除后无法恢复。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl" disabled={deleting}>
+              取消
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              className="rounded-xl"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmRemove();
+              }}
+            >
+              {deleting ? '删除中…' : '删除'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

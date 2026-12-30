@@ -68,7 +68,13 @@ export function RegisterPage() {
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <div className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</div>
+                <div
+                  id="register-error"
+                  role="alert"
+                  className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive"
+                >
+                  {error}
+                </div>
               )}
               <div className="space-y-2">
                 <Label htmlFor="username">用户名</Label>
@@ -79,6 +85,8 @@ export function RegisterPage() {
                     placeholder="字母、数字、下划线"
                     className="pl-9 rounded-xl"
                     value={username}
+                    aria-invalid={!!error}
+                    aria-describedby={error ? 'register-error' : undefined}
                     onChange={(e) => setUsername(e.target.value)}
                     required
                   />
@@ -104,6 +112,8 @@ export function RegisterPage() {
                     placeholder="至少 8 位"
                     className="pl-9 rounded-xl"
                     value={password}
+                    aria-invalid={!!error}
+                    aria-describedby={error ? 'register-error' : undefined}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                   />
@@ -119,6 +129,8 @@ export function RegisterPage() {
                     placeholder="再输入一次密码"
                     className="pl-9 rounded-xl"
                     value={passwordConfirm}
+                    aria-invalid={!!error}
+                    aria-describedby={error ? 'register-error' : undefined}
                     onChange={(e) => setPasswordConfirm(e.target.value)}
                     required
                   />

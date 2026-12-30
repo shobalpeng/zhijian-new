@@ -68,7 +68,7 @@ export function ImageViewer({
       <button
         type="button"
         aria-label="关闭"
-        className="absolute right-4 top-4 z-10 rounded-full bg-black/30 p-2 text-white/90 hover:bg-white/10"
+        className="absolute right-4 top-4 z-10 rounded-full bg-black/30 p-2.5 text-white/90 hover:bg-white/10"
         onClick={onClose}
       >
         <XMarkIcon className="h-6 w-6" />

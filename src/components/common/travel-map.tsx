@@ -317,7 +317,7 @@ export function TravelMap({ places, tmapKey, onSelect }: TravelMapProps) {
     return (
       <div className="flex h-[320px] flex-col items-center justify-center gap-1.5 rounded-2xl bg-muted/40 px-6 text-center">
         <p className="text-sm text-muted-foreground">还没有配置腾讯地图 Key</p>
-        <p className="text-xs text-muted-foreground/80">到「我的 → 照片足迹」填写后即可查看足迹地图</p>
+        <p className="text-xs text-muted-foreground">到「我的 → 照片足迹」填写后即可查看足迹地图</p>
       </div>
     );
   }

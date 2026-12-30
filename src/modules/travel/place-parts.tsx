@@ -146,7 +146,7 @@ export function PlaceDetailDialog({
     <Dialog open={!!place} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle className="flex items-center gap-2 pr-10">
             <span className="truncate">{place.name}</span>
             <Badge variant="secondary" className="shrink-0 rounded-full text-xs">
               {place.count} 张照片
@@ -203,7 +203,7 @@ export function PlaceDetailDialog({
                 type="button"
                 disabled={coverSaving}
                 onClick={() => void handleSetCover('')}
-                className="rounded-full border border-dashed px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+                className="relative rounded-full border border-dashed px-2.5 py-1 text-xs text-muted-foreground transition-colors after:absolute after:-inset-2 after:content-[''] hover:text-foreground disabled:opacity-50"
               >
                 恢复默认封面
               </button>
@@ -225,7 +225,7 @@ export function PlaceDetailDialog({
               <div key={d.day} className="space-y-1.5">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="text-xs font-medium">{d.day}</span>
-                  {d.addr && <span className="text-[11px] text-muted-foreground">{d.addr}</span>}
+                  {d.addr && <span className="text-xs text-muted-foreground">{d.addr}</span>}
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {d.items.map((it) => {
@@ -241,7 +241,7 @@ export function PlaceDetailDialog({
                           className="aspect-square w-full overflow-hidden bg-muted object-cover"
                         />
                         {isCover ? (
-                          <span className="absolute right-1 top-1 rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-medium text-primary-foreground shadow">
+                          <span className="absolute right-1 top-1 rounded-full bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground shadow">
                             封面
                           </span>
                         ) : (
@@ -249,7 +249,7 @@ export function PlaceDetailDialog({
                             type="button"
                             disabled={coverSaving}
                             onClick={() => void handleSetCover(it.md5)}
-                            className="absolute inset-x-0 bottom-0 bg-black/45 py-1 text-[10px] font-medium text-white backdrop-blur-[2px] transition-colors active:bg-black/60 disabled:opacity-60"
+                            className="absolute inset-x-0 bottom-0 bg-black/45 py-1 text-center text-xs font-medium text-white backdrop-blur-[2px] transition-colors after:absolute after:inset-x-0 after:-top-7 after:bottom-0 after:content-[''] active:bg-black/60 disabled:opacity-60"
                           >
                             设为封面
                           </button>

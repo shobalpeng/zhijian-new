@@ -7,6 +7,7 @@ import {
   CalculatorIcon,
   CalendarDaysIcon,
   CheckCircleIcon,
+  ChevronRightIcon,
   ClockIcon,
   HeartIcon,
   MapIcon,
@@ -20,6 +21,7 @@ import { usePendingCount } from '@/hooks/use-pending-count';
 import { useAnniversarySummary } from '@/hooks/use-anniversary-summary';
 import { useRecentActivity } from '@/hooks/use-recent-activity';
 import { Card, CardContent } from '@/components/ui/card';
+import { PageHeader } from '@/components/common/list-parts';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { relativeTime } from '@/lib/format';
@@ -28,7 +30,7 @@ import { relativeTime } from '@/lib/format';
 function QuickBadge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
-    <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-card">
+    <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-700 px-1.5 text-xs font-bold leading-none text-white ring-2 ring-card">
       {count > 99 ? '99+' : count}
     </span>
   );
@@ -62,37 +64,64 @@ function PointsCard({
   myPoints,
   partnerPoints,
   pinned,
+  loading,
 }: {
   myPoints: number;
   partnerPoints: number;
   pinned: { name: string; days: number } | null;
+  loading?: boolean;
 }) {
+  const numberSkeleton = (
+    <span
+      aria-hidden="true"
+      className="my-0.5 block h-7 w-12 animate-pulse rounded-md bg-muted motion-reduce:animate-none"
+    />
+  );
   return (
     <Card className="rounded-2xl py-2.5">
       <CardContent>
-        <div className="flex items-center justify-around">
+        <div className="flex items-center justify-around" aria-busy={loading || undefined}>
           <div className="flex flex-col items-center">
             <span className="text-sm text-muted-foreground">我</span>
-            <span className="text-2xl font-bold tabular-nums text-primary">{myPoints}</span>
+            {loading ? (
+              numberSkeleton
+            ) : (
+              <span className="text-2xl font-bold tabular-nums text-primary">{myPoints}</span>
+            )}
             <span className="text-xs text-muted-foreground">积分</span>
           </div>
           <div className="h-10 w-px bg-border" />
           <div className="flex flex-col items-center">
             <span className="text-sm text-muted-foreground">Ta</span>
-            <span className="text-2xl font-bold tabular-nums text-foreground">{partnerPoints}</span>
+            {loading ? (
+              numberSkeleton
+            ) : (
+              <span className="text-2xl font-bold tabular-nums text-foreground">
+                {partnerPoints}
+              </span>
+            )}
             <span className="text-xs text-muted-foreground">积分</span>
           </div>
         </div>
 
-        {pinned !== null && (
-          /* 垂直居中：文字行盒在「分隔线 ↔ 卡片外底边」之间上下留白相等（实测各 10px）。
-             pb-0：卡片自身的 py-2.5 已提供底部空间，再加 pb 会把文字顶上去。 */
-          <p className="mt-2.5 flex items-center justify-center gap-1 border-t pt-2.5 pb-0 text-xs font-medium text-primary">
-            <span aria-hidden="true">💕</span>
-            <span>
-              {pinned.name}已经 {pinned.days} 天
-            </span>
-          </p>
+        {loading ? (
+          <div className="mt-2.5 border-t pt-2.5">
+            <span
+              aria-hidden="true"
+              className="mx-auto block h-3 w-24 animate-pulse rounded bg-muted motion-reduce:animate-none"
+            />
+          </div>
+        ) : (
+          pinned !== null && (
+            /* 垂直居中：文字行盒在「分隔线 ↔ 卡片外底边」之间上下留白相等（实测各 10px）。
+               pb-0：卡片自身的 py-2.5 已提供底部空间，再加 pb 会把文字顶上去。 */
+            <p className="mt-2.5 flex items-center justify-center gap-1 border-t pt-2.5 pb-0 text-xs font-medium text-primary">
+              <span aria-hidden="true">💕</span>
+              <span>
+                {pinned.name}已经 {pinned.days} 天
+              </span>
+            </p>
+          )
         )}
       </CardContent>
     </Card>
@@ -113,23 +142,48 @@ function PendingCard({
   if (pending.pendingWishes > 0) parts.push(`${pending.pendingWishes}个心愿待实现`);
   if (pending.submittedWishes > 0) parts.push(`${pending.submittedWishes}个心愿待确认`);
 
+  const clickable = pending.total > 0;
+  const content = (
+    <>
+      <div className="flex items-center gap-2">
+        <BellAlertIcon className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+        <span className="text-sm font-medium">待处理</span>
+        {pending.total > 0 && (
+          <span className="flex h-5 min-w-[22px] items-center justify-center rounded-full bg-amber-700 px-1.5 text-xs font-bold text-white">
+            {pending.total > 99 ? '99+' : pending.total}
+          </span>
+        )}
+        {clickable && (
+          <ChevronRightIcon className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
+        )}
+      </div>
+      {pending.loading ? (
+        <span
+          aria-hidden="true"
+          className="ml-6 mt-2.5 block h-3 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none"
+        />
+      ) : (
+        <p className="ml-6 mt-2 text-sm text-muted-foreground">
+          {parts.length > 0 ? parts.join(' · ') : '暂无待处理事项'}
+        </p>
+      )}
+    </>
+  );
+
   return (
     <Card className="rounded-2xl py-4.5">
-      <CardContent>
-        <button type="button" onClick={onOpen} className="w-full text-left">
-          <div className="flex items-center gap-2">
-            <BellAlertIcon className="h-4 w-4 text-amber-500" />
-            <span className="text-sm font-medium">待处理</span>
-            {pending.total > 0 && (
-              <span className="flex h-5 min-w-[22px] items-center justify-center rounded-full bg-amber-500 px-1.5 text-xs font-bold text-white">
-                {pending.total > 99 ? '99+' : pending.total}
-              </span>
-            )}
-          </div>
-          <p className="ml-6 mt-2 text-xs text-muted-foreground">
-            {parts.length > 0 ? parts.join(' · ') : '暂无待处理事项'}
-          </p>
-        </button>
+      <CardContent aria-busy={pending.loading || undefined}>
+        {clickable ? (
+          <button
+            type="button"
+            onClick={onOpen}
+            className="block w-full rounded-xl text-left transition-colors active:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {content}
+          </button>
+        ) : (
+          <div>{content}</div>
+        )}
       </CardContent>
     </Card>
   );
@@ -138,10 +192,13 @@ function PendingCard({
 /** 最近动态卡（对齐 V1 ActivityTimeline：纪念日/生日倒计时 + 最近确认的任务/心愿） */
 function RecentCard({
   upcoming,
+  upcomingLoading,
 }: {
   upcoming: { name: string; daysUntil: number; years: number; kind: 'anniversary' | 'birthday' } | null;
+  upcomingLoading?: boolean;
 }) {
-  const activities = useRecentActivity(2);
+  const { items: activities, loading: activityLoading } = useRecentActivity(2);
+  const loading = !!upcomingLoading || activityLoading;
   const upcomingLabel = upcoming
     ? upcoming.kind === 'birthday'
       ? upcoming.years > 0
@@ -154,16 +211,27 @@ function RecentCard({
 
   return (
     <Card className="rounded-2xl py-4.5">
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-3" aria-busy={loading || undefined}>
         <div className="flex items-center gap-2">
           <ClockIcon className="h-4 w-4 text-muted-foreground" />
           <span className="text-sm font-medium">最近动态</span>
         </div>
 
+        {loading ? (
+          <div className="space-y-2.5" aria-hidden="true">
+            <span className="block h-3 w-3/4 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+            <span className="block h-3 w-1/2 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          </div>
+        ) : (
+          <>
         {upcoming && (
-          <div className="flex items-start gap-3 border-b pb-2.5">
+          <div
+            className={`flex items-start gap-3 ${
+              activities.length > 0 ? 'border-b pb-2.5' : ''
+            }`}
+          >
             <CalendarDaysIcon className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
-            <p className="text-xs leading-relaxed">
+            <p className="text-sm leading-relaxed">
               <span className="text-muted-foreground">距离{upcomingLabel}还有</span>
               <span className="font-bold text-primary">
                 {' '}
@@ -183,16 +251,16 @@ function RecentCard({
                   <HeartIcon className="mt-0.5 h-4 w-4 shrink-0 text-pink-500" />
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs leading-relaxed">
+                  <p className="text-sm leading-relaxed">
                     <span className="text-muted-foreground">
                       {a.type === 'task' ? '任务' : '心愿'}「{a.title}」已确认
                     </span>
-                    {/* 深色下 emerald-600 在 oklch(0.145) 背景上对比不足，提亮到 400 */}
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                    {/* 浅色 emerald-600 对白卡仅 3.77:1，深一档到 700；深色提亮到 400 */}
+                    <span className="font-bold text-emerald-700 dark:text-emerald-400">
                       {a.type === 'task' ? ` +${a.points}` : ` -${a.points}`}
                     </span>
                   </p>
-                  <p className="text-[11px] text-muted-foreground/70">{relativeTime(a.time)}</p>
+                  <p className="text-xs text-muted-foreground">{relativeTime(a.time)}</p>
                 </div>
               </div>
             ))}
@@ -200,7 +268,9 @@ function RecentCard({
         )}
 
         {!upcoming && activities.length === 0 && (
-          <p className="text-xs text-muted-foreground">暂无动态</p>
+          <p className="text-sm text-muted-foreground">暂无动态</p>
+        )}
+          </>
         )}
       </CardContent>
     </Card>
@@ -209,9 +279,9 @@ function RecentCard({
 
 export function Home() {
   const { user, partner } = useAuth();
-  const balance = useBalance();
+  const { balance, loading: balanceLoading } = useBalance();
   const pending = usePendingCount();
-  const { pinned, upcoming } = useAnniversarySummary();
+  const { pinned, upcoming, loading: upcomingLoading } = useAnniversarySummary();
   const navigate = useNavigate();
 
   const copyCode = async () => {
@@ -241,18 +311,14 @@ export function Home() {
 
   return (
     <div className="space-y-2.5 pb-2">
-      {/* 标题字号对齐其他顶层页（PageHeader / 我的 = text-2xl）；
-          text-xl→2xl 多出的 4px 行高用去掉 pt-1 抵消，首页总高不变 */}
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">织间</h1>
-        <p className="text-sm text-muted-foreground">你好，{displayName(user)}</p>
-      </header>
+      <PageHeader title="织间" subtitle={`你好，${displayName(user)}`} />
 
       {partner ? (
         <PointsCard
           myPoints={balance?.me ?? 0}
           partnerPoints={balance?.partner ?? 0}
           pinned={pinned}
+          loading={balanceLoading}
         />
       ) : (
         /* 未配对：邀请码卡片（配对入口） */
@@ -265,12 +331,12 @@ export function Home() {
                   {user?.invite_code || '—'}
                 </p>
               </div>
-              <Button variant="outline" size="sm" className="rounded-xl" onClick={copyCode}>
+              <Button variant="outline" className="h-11 rounded-xl px-4" onClick={copyCode}>
                 复制
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">把邀请码给对方，绑定后就能一起记录生活。</p>
-            <Button asChild className="w-full rounded-xl">
+            <Button asChild className="h-11 w-full rounded-xl">
               <Link to="/pair">
                 <UserPlusIcon className="mr-2 h-4 w-4" />
                 绑定伴侣
@@ -282,7 +348,7 @@ export function Home() {
 
       <PendingCard pending={pending} onOpen={openPending} />
 
-      <RecentCard upcoming={upcoming} />
+      <RecentCard upcoming={upcoming} upcomingLoading={upcomingLoading} />
 
       {/* 生活记录入口 */}
       <Card className="rounded-2xl py-2.5">
@@ -295,7 +361,7 @@ export function Home() {
                   key={link.to}
                   to={link.to}
                   aria-label={count > 0 ? `${link.label}，${count}项待处理` : link.label}
-                  className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl bg-muted/40 p-1 transition-colors hover:bg-muted"
+                  className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl bg-muted/40 p-1 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
                     <link.icon className="h-4 w-4 text-primary" />

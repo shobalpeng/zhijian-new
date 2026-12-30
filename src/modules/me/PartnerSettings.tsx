@@ -106,6 +106,7 @@ export function PartnerSettingsPage() {
               <AlertDialogFooter>
                 <AlertDialogCancel className="rounded-xl">取消</AlertDialogCancel>
                 <AlertDialogAction
+                  variant="destructive"
                   className="rounded-xl"
                   disabled={busy}
                   onClick={() => void handleUnpair()}

@@ -12,6 +12,16 @@ import { useCollection } from '@/hooks/use-collection';
 import { useNewRecord } from '@/hooks/use-new-record';
 import { EmptyState, LoadMoreButton, LoadingText, PageHeader } from '@/components/common/list-parts';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -122,12 +132,20 @@ export function TodosPage() {
     }
   };
 
-  const remove = async (t: Todo) => {
+  const [deleteTarget, setDeleteTarget] = useState<Todo | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmRemove = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await list.remove(t.id);
+      await list.remove(deleteTarget.id);
       toast.success('已删除');
+      setDeleteTarget(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除失败');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -206,64 +224,77 @@ export function TodosPage() {
                 </div>
 
                 {rows.length === 0 ? (
-                  <EmptyState text="还没有待办" />
+                  <EmptyState
+                    text="还没有待办"
+                    action={
+                      <Button
+                        variant="outline"
+                        className="rounded-xl"
+                        onClick={() => inputRef.current?.focus()}
+                      >
+                        写一条
+                      </Button>
+                    }
+                  />
                 ) : (
                   rows.map((t, i) => (
                     <Card key={t.id} className="rounded-2xl">
-                      <CardContent className="flex items-start gap-2 py-3">
-                        <Checkbox
-                          checked={!!t.done}
-                          onCheckedChange={() => void toggle(t)}
-                          aria-label="完成"
-                          className="mt-0.5"
-                        />
-                        <span
-                          className={cn(
-                            'min-w-0 flex-1 whitespace-pre-wrap break-words text-sm',
-                            t.done && 'text-muted-foreground line-through',
-                          )}
-                        >
-                          {t.content}
-                        </span>
+                      <CardContent className="space-y-1 py-2">
+                        <div className="flex items-start gap-2">
+                          <Checkbox
+                            checked={!!t.done}
+                            onCheckedChange={() => void toggle(t)}
+                            aria-label="完成"
+                            className="mt-0.5"
+                          />
+                          <span
+                            className={cn(
+                              'min-w-0 flex-1 whitespace-pre-wrap break-words text-sm',
+                              t.done && 'text-muted-foreground line-through',
+                            )}
+                          >
+                            {t.content}
+                          </span>
+                        </div>
 
-                        <div className="flex shrink-0 items-center gap-0.5">
+                        <div className="flex items-center justify-end gap-0.5">
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="h-8 w-8 rounded-xl text-muted-foreground"
+                            className="h-11 w-11 rounded-xl text-muted-foreground"
                             aria-label="上移"
                             disabled={i === 0}
                             onClick={() => void move(rows, i, -1)}
                           >
-                            <ArrowUpIcon className="h-3.5 w-3.5" />
+                            <ArrowUpIcon className="h-4 w-4" />
                           </Button>
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="h-8 w-8 rounded-xl text-muted-foreground"
+                            className="h-11 w-11 rounded-xl text-muted-foreground"
                             aria-label="下移"
                             disabled={i === rows.length - 1}
                             onClick={() => void move(rows, i, 1)}
                           >
-                            <ArrowDownIcon className="h-3.5 w-3.5" />
+                            <ArrowDownIcon className="h-4 w-4" />
                           </Button>
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="h-8 w-8 rounded-xl text-muted-foreground"
+                            className="h-11 w-11 rounded-xl text-muted-foreground"
                             aria-label={t.archived ? '恢复' : '归档'}
                             onClick={() => void archive(t)}
                           >
-                            {t.archived ? <CheckIcon className="h-3.5 w-3.5" /> : <ArchiveBoxIcon className="h-3.5 w-3.5" />}
+                            {t.archived ? <CheckIcon className="h-4 w-4" /> : <ArchiveBoxIcon className="h-4 w-4" />}
                           </Button>
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="h-8 w-8 rounded-xl text-muted-foreground"
+                            className="h-11 w-11 rounded-xl text-muted-foreground"
                             aria-label="删除"
-                            onClick={() => void remove(t)}
+                            onClick={() => setDeleteTarget(t)}
                           >
-                            <TrashIcon className="h-3.5 w-3.5" />
+                            <TrashIcon className="h-4 w-4" />
                           </Button>
                         </div>
                       </CardContent>
@@ -282,6 +313,40 @@ export function TodosPage() {
           loading={list.loadingMore}
           onClick={() => void list.loadMore()}
         />
+
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent className="rounded-2xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除这条待办？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget?.content ? <span className="line-clamp-2 break-words">{deleteTarget.content}</span> : null}
+              <br />
+              删除后无法恢复。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl" disabled={deleting}>
+              取消
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              className="rounded-xl"
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmRemove();
+              }}
+            >
+              {deleting ? '删除中…' : '删除'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

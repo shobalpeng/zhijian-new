@@ -13,6 +13,8 @@ export interface PendingSummary {
   confirmTotal: number;
   /** 「待处理」卡片：四类合计 */
   total: number;
+  /** 首屏是否仍在加载（避免请求完成前闪出「暂无待处理事项」） */
+  loading: boolean;
 }
 
 const EMPTY: PendingSummary = {
@@ -22,6 +24,7 @@ const EMPTY: PendingSummary = {
   pendingWishes: 0,
   confirmTotal: 0,
   total: 0,
+  loading: false,
 };
 
 /**
@@ -31,13 +34,10 @@ const EMPTY: PendingSummary = {
  */
 export function usePendingCount(): PendingSummary {
   const { user } = useAuth();
-  const [summary, setSummary] = useState<PendingSummary>(EMPTY);
+  const [summary, setSummary] = useState<PendingSummary>({ ...EMPTY, loading: true });
 
   useEffect(() => {
-    if (!user?.id) {
-      setSummary(EMPTY);
-      return;
-    }
+    if (!user?.id) return;
 
     let cancelled = false;
     const uid = user.id;
@@ -71,10 +71,15 @@ export function usePendingCount(): PendingSummary {
         pendingWishes,
         confirmTotal: submittedTasks + submittedWishes,
         total: submittedTasks + submittedWishes + pendingTasks + pendingWishes,
+        loading: false,
       });
     };
 
-    void load();
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setSummary((prev) => ({ ...prev, loading: true }));
+      return load();
+    });
 
     let unsubTasks: (() => void) | undefined;
     let unsubWishes: (() => void) | undefined;
@@ -98,5 +103,5 @@ export function usePendingCount(): PendingSummary {
     };
   }, [user?.id]);
 
-  return summary;
+  return user?.id ? summary : EMPTY;
 }

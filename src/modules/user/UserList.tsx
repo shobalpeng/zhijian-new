@@ -402,7 +402,7 @@ export function UserList() {
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>
-            <DialogTitle>{editingUser ? '编辑用户' : '添加新用户'}</DialogTitle>
+            <DialogTitle className="pr-10">{editingUser ? '编辑用户' : '添加新用户'}</DialogTitle>
             <DialogDescription>
               填写用户信息。用户名将作为用户的唯一标识。
             </DialogDescription>

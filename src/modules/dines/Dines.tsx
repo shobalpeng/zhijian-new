@@ -152,6 +152,13 @@ export function DinesPage() {
               ? `没有找到「${search.trim()}」相关的聚餐，换个关键词试试`
               : '还没有聚餐记录，记一次吧'
           }
+          action={
+            !keyword ? (
+              <Button asChild className="rounded-xl">
+                <Link to="/dines/new">记一次</Link>
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <>
@@ -185,7 +192,7 @@ export function DinesPage() {
                         <div className="flex items-start justify-between gap-2">
                           <p className="truncate font-medium">{d.restaurant}</p>
                           {(d.rating ?? 0) > 0 && (
-                            <span className="flex shrink-0 items-center gap-1 text-xs text-amber-500">
+                            <span className="flex shrink-0 items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
                               <StarSolidIcon className="h-3.5 w-3.5" />
                               {d.rating}
                             </span>

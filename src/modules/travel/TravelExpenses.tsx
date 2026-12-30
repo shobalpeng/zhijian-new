@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
+  CheckIcon,
   EllipsisHorizontalIcon,
   MapPinIcon,
   PencilSquareIcon,
@@ -99,7 +100,7 @@ export function ExpenseTimeline({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-sm font-medium">{e.city_name}</span>
-                        <Badge variant="secondary" className="shrink-0 rounded-full text-[11px]">
+                        <Badge variant="secondary" className="shrink-0 rounded-full text-xs">
                           {CATEGORY_LABEL[e.category] ?? e.category}
                         </Badge>
                       </div>
@@ -107,28 +108,28 @@ export function ExpenseTimeline({
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="text-sm font-medium tabular-nums">{formatMoney(e.amount)}</p>
-                      <p className="text-[11px] text-muted-foreground">{paidByMe ? '我' : 'Ta'}</p>
+                      <p className="text-xs text-muted-foreground">{paidByMe ? '我' : 'Ta'}</p>
                     </div>
                     {(onEdit || onRemove) && (
-                      <div className="flex shrink-0 items-center gap-0.5">
+                      <div className="flex shrink-0 items-center">
                         {onEdit && (
                           <button
                             type="button"
                             aria-label="编辑"
-                            className="shrink-0 rounded p-1 text-muted-foreground hover:text-primary"
+                            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
                             onClick={() => onEdit(e)}
                           >
-                            <PencilSquareIcon className="h-4 w-4" />
+                            <PencilSquareIcon className="h-5 w-5" />
                           </button>
                         )}
                         {onRemove && (
                           <button
                             type="button"
                             aria-label="删除"
-                            className="shrink-0 rounded p-1 text-muted-foreground hover:text-destructive"
+                            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
                             onClick={() => onRemove(e.id)}
                           >
-                            <TrashIcon className="h-4 w-4" />
+                            <TrashIcon className="h-5 w-5" />
                           </button>
                         )}
                       </div>
@@ -195,30 +196,39 @@ export function TravelExpenseForm({
   );
   const [payer, setPayer] = useState<'me' | 'partner'>(initial?.payer || 'me');
   const [note, setNote] = useState(initial?.note || '');
+  const [errors, setErrors] = useState<{ date?: string; city?: string; amount?: string }>({});
+
+  const clearError = (key: 'date' | 'city' | 'amount') => {
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  };
 
   const toggleCity = (name: string) => {
+    clearError('city');
     setSelectedCities((prev) =>
       prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name],
     );
   };
 
   const submit = async () => {
-    if (!spentAt) return toast.error('请选择日期');
-    if (minDate && spentAt < minDate) return toast.error(`日期不能早于 ${minDate}`);
-    if (maxDate && spentAt > maxDate) return toast.error(`日期不能晚于 ${maxDate}`);
+    const next: { date?: string; city?: string; amount?: string } = {};
+    if (!spentAt) next.date = '请选择日期';
+    else if (minDate && spentAt < minDate) next.date = `日期不能早于 ${minDate}`;
+    else if (maxDate && spentAt > maxDate) next.date = `日期不能晚于 ${maxDate}`;
     let finalCityName = '';
     if (hasCityChoices) {
       const ordered = (citySelectOptions ?? []).filter((c) => selectedCities.includes(c));
-      if (ordered.length === 0) return toast.error('请选择城市');
-      finalCityName = ordered.join('、');
+      if (ordered.length === 0) next.city = '请至少选择 1 个城市';
+      else finalCityName = ordered.join('、');
     } else {
       finalCityName = cityName.trim();
-      if (!finalCityName) return toast.error('请填写城市');
+      if (!finalCityName) next.city = '请填写城市';
     }
     const n = Number(amount);
     if (!amount.trim() || !Number.isFinite(n) || n < 0 || !Number.isInteger(n)) {
-      return toast.error('请填写整数金额');
+      next.amount = '请输入整数金额';
     }
+    setErrors(next);
+    if (next.date || next.city || next.amount) return;
     await onSubmit({
       spent_at: spentAt,
       city_name: finalCityName,
@@ -244,8 +254,18 @@ export function TravelExpenseForm({
             value={spentAt}
             min={minDate}
             max={maxDate}
-            onChange={(e) => setSpentAt(e.target.value)}
+            aria-invalid={!!errors.date}
+            aria-describedby={errors.date ? 'travel-exp-date-error' : undefined}
+            onChange={(e) => {
+              setSpentAt(e.target.value);
+              clearError('date');
+            }}
           />
+          {errors.date && (
+            <p id="travel-exp-date-error" className="text-xs text-destructive">
+              {errors.date}
+            </p>
+          )}
         </div>
         {!hasCityChoices && (
           <div className="flex-1 space-y-2">
@@ -254,9 +274,19 @@ export function TravelExpenseForm({
               id="travel-exp-city"
               list="travel-city-suggestions"
               value={cityName}
-              onChange={(e) => setCityName(e.target.value)}
+              aria-invalid={!!errors.city}
+              aria-describedby={errors.city ? 'travel-exp-city-error' : undefined}
+              onChange={(e) => {
+                setCityName(e.target.value);
+                clearError('city');
+              }}
               placeholder="如：厦门市"
             />
+            {errors.city && (
+              <p id="travel-exp-city-error" className="text-xs text-destructive">
+                {errors.city}
+              </p>
+            )}
             <datalist id="travel-city-suggestions">
               {cityOptions.map((n) => (
                 <option key={n} value={n} />
@@ -279,17 +309,23 @@ export function TravelExpenseForm({
                   aria-pressed={on}
                   onClick={() => toggleCity(name)}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors',
+                    'inline-flex min-h-11 items-center gap-1 rounded-xl px-3.5 py-2 text-[13px] font-medium transition-colors',
                     on
                       ? 'bg-primary text-primary-foreground'
                       : 'bg-muted text-muted-foreground hover:bg-muted/70',
                   )}
                 >
+                  {on && <CheckIcon className="h-4 w-4" />}
                   {name}
                 </button>
               );
             })}
           </div>
+          {errors.city && (
+            <p id="travel-exp-cities-error" className="text-xs text-destructive">
+              {errors.city}
+            </p>
+          )}
         </div>
       )}
 
@@ -302,16 +338,18 @@ export function TravelExpenseForm({
               <button
                 key={value}
                 type="button"
+                aria-pressed={category === value}
                 onClick={() => setCategory(value)}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors',
+                  'inline-flex min-h-11 items-center gap-1 rounded-xl px-3.5 py-2 text-[13px] font-medium transition-colors',
                   category === value
                     ? 'bg-primary text-primary-foreground'
                     : 'bg-muted text-muted-foreground hover:bg-muted/70',
                 )}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-4 w-4" />
                 {CATEGORY_LABEL[value]}
+                {category === value && <CheckIcon className="h-4 w-4" />}
               </button>
             );
           })}
@@ -328,9 +366,19 @@ export function TravelExpenseForm({
             step="1"
             inputMode="numeric"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            aria-invalid={!!errors.amount}
+            aria-describedby={errors.amount ? 'travel-exp-amount-error' : undefined}
+            onChange={(e) => {
+              setAmount(e.target.value);
+              clearError('amount');
+            }}
             placeholder="金额"
           />
+          {errors.amount && (
+            <p id="travel-exp-amount-error" className="text-xs text-destructive">
+              {errors.amount}
+            </p>
+          )}
         </div>
         <div className="w-28 space-y-2">
           <Label>付款方</Label>
@@ -339,11 +387,14 @@ export function TravelExpenseForm({
               <button
                 key={p}
                 type="button"
+                aria-pressed={payer === p}
                 disabled={p === 'partner' && !hasPartner}
                 onClick={() => setPayer(p)}
                 className={cn(
                   'h-7 rounded-lg text-xs font-medium transition-colors disabled:opacity-40',
-                  payer === p ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground',
+                  payer === p
+                    ? 'bg-card font-semibold text-foreground shadow-sm ring-1 ring-primary/50'
+                    : 'text-muted-foreground',
                 )}
               >
                 {p === 'me' ? '我' : 'Ta'}
@@ -559,7 +610,7 @@ export function TripSummary({
                   {includedCities.map((c) => (
                     <span
                       key={c.key}
-                      className="inline-flex items-center gap-1 rounded-full bg-muted py-1 pl-2.5 pr-1 text-xs"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-full bg-muted pl-3 pr-0.5 text-sm"
                     >
                       {c.name}
                       {onUpdateExcluded && (
@@ -568,9 +619,9 @@ export function TripSummary({
                           aria-label={`从行程移除${c.name}`}
                           title="不把这个城市算进行程"
                           onClick={() => toggleCity(c.key)}
-                          className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-background hover:text-destructive"
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-destructive"
                         >
-                          <XMarkIcon className="h-3 w-3" />
+                          <XMarkIcon className="h-4 w-4" />
                         </button>
                       )}
                     </span>
@@ -581,14 +632,14 @@ export function TripSummary({
                 </div>
                 {removedCities.length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-muted-foreground">已移除（点击恢复）：</span>
+                    <span className="text-xs text-muted-foreground">已移除（点击恢复）：</span>
                     {removedCities.map((c) => (
                       <button
                         key={c.key}
                         type="button"
                         title="点击恢复"
                         onClick={() => toggleCity(c.key)}
-                        className="rounded-full border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+                        className="relative rounded-full border border-dashed px-2 py-0.5 text-xs text-muted-foreground transition-colors after:absolute after:-inset-2 after:content-[''] hover:text-foreground"
                       >
                         ＋ {c.name}
                       </button>
@@ -617,7 +668,7 @@ export function TripSummary({
                       {items.map((d) => (
                         <span
                           key={d.id}
-                          className="rounded-full bg-muted px-2 py-0.5 text-[11px]"
+                          className="rounded-full bg-muted px-2 py-0.5 text-xs"
                         >
                           {d.place_name}
                         </span>

@@ -47,7 +47,13 @@ export function LoginPage() {
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
               {error && (
-                <div className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</div>
+                <div
+                  id="login-error"
+                  role="alert"
+                  className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive"
+                >
+                  {error}
+                </div>
               )}
               <div className="space-y-2">
                 <Label htmlFor="username">用户名</Label>
@@ -58,6 +64,8 @@ export function LoginPage() {
                     placeholder="请输入用户名"
                     className="pl-9 rounded-xl"
                     value={username}
+                    aria-invalid={!!error}
+                    aria-describedby={error ? 'login-error' : undefined}
                     onChange={(e) => setUsername(e.target.value)}
                     autoComplete="username"
                     required
@@ -74,6 +82,8 @@ export function LoginPage() {
                     placeholder="请输入密码"
                     className="pl-9 rounded-xl"
                     value={password}
+                    aria-invalid={!!error}
+                    aria-describedby={error ? 'login-error' : undefined}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="current-password"
                     required
