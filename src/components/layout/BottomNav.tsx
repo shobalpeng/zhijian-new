@@ -45,7 +45,7 @@ const CREATE_ACTIONS: {
   { label: '心愿', icon: HeartIcon, path: '/wishes', newPath: '/wishes/new' },
   { label: '菜谱', icon: BookOpenIcon, path: '/recipes', newPath: '/recipes/new' },
   { label: '纪念日', icon: CalendarDaysIcon, path: '/anniversaries', newPath: '/anniversaries/new' },
-  { label: '目的地', icon: PaperAirplaneIcon, path: '/travel', newPath: '/travel/new' },
+  { label: '旅游', icon: PaperAirplaneIcon, path: '/travel' },
   { label: '漫游', icon: MapIcon, path: '/wanders', newPath: '/wanders/new' },
   { label: '聚餐', icon: CakeIcon, path: '/dines', newPath: '/dines/new' },
   { label: '物品', icon: CalculatorIcon, path: '/items', newPath: '/items/new' },
@@ -72,6 +72,17 @@ export function BottomNav() {
   const currentModule = CREATE_ACTIONS.find((a) => location.pathname.startsWith(a.path));
 
   const handlePlus = () => {
+    // 旅游页的「+」直接新建行程；行程详情页则回到行程 tab 并打开新建弹窗
+    if (location.pathname === '/travel') {
+      const params = new URLSearchParams(location.search);
+      params.set('new', '1');
+      navigate({ pathname: '/travel', search: `?${params.toString()}` }, { replace: true });
+      return;
+    }
+    if (location.pathname.startsWith('/travel/trips/')) {
+      navigate('/travel?tab=trips&new=1');
+      return;
+    }
     if (currentModule) {
       navigate(currentModule.newPath ?? `${currentModule.path}?new=1`);
       return;

@@ -16,6 +16,7 @@ import {
   ShieldCheckIcon,
 } from '@heroicons/react/24/outline';
 import { toast } from 'sonner';
+import { APP_VERSION_LABEL } from '@/lib/version';
 
 /**
  * 「我的」：只放身份信息 + 设置入口。
@@ -71,6 +72,8 @@ export function MePage() {
         <ArrowRightStartOnRectangleIcon className="mr-2 h-4 w-4" />
         退出登录
       </Button>
+
+      <p className="pt-2 text-center text-xs text-muted-foreground">织间 {APP_VERSION_LABEL}</p>
     </div>
   );
 }

@@ -37,8 +37,8 @@ git push -u origin main
 **方式二：打标签（推荐，配合自动部署）**
 
 ```bash
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.2.2
+git push origin v1.2.2
 ```
 
 ---
@@ -66,8 +66,8 @@ cd /volume1/docker/zhijian
 # 1) 应用文件：只需要 docker-compose.yml（和可选 .env）；或直接 git clone 仓库
 # 2) 数据（数据库 + 图片）—— 只需第一次，拷 .pocketbase/pb_data 到 data/pb_data
 # 3) 拉镜像并启动（compose 默认用 ZJ_IMAGE，未设置时为 ghcr.io/<owner>/zhijian:latest）
-docker pull ghcr.io/<你的用户名>/zhijian:v1.2.0
-echo 'ZJ_IMAGE=ghcr.io/<你的用户名>/zhijian:v1.2.0' > .env
+docker pull ghcr.io/<你的用户名>/zhijian:v1.2.2
+echo 'ZJ_IMAGE=ghcr.io/<你的用户名>/zhijian:v1.2.2' > .env
 docker compose up -d
 docker compose ps
 docker compose logs -f zhijian
@@ -81,7 +81,7 @@ docker compose logs -f zhijian
 
 ## 三、可选：构建完自动部署到 NAS
 
-配置好后，`git push origin v1.2.0` 会自动：构建 → 推镜像 → SSH 到 NAS → pull → 重启。
+配置好后，`git push origin v1.2.2` 会自动：构建 → 推镜像 → SSH 到 NAS → pull → 重启。
 
 ### 1. 生成 SSH 密钥对（在能 SSH 到 NAS 的机器上）
 
@@ -104,7 +104,7 @@ cat ~/.ssh/nas_deploy            # 复制私钥全文 → 存进 GitHub Secret
 ### 3. 触发
 
 ```bash
-git tag v1.2.0 && git push origin v1.2.0
+git tag v1.2.2 && git push origin v1.2.2
 ```
 
 Actions 跑完，NAS 上的容器就更新好了（自动把同目录 `.env` 的 `ZJ_IMAGE` 更新为本次镜像并重启）。
@@ -131,7 +131,7 @@ Actions 跑完，NAS 上的容器就更新好了（自动把同目录 `.env` 的
 ```bash
 # 改完代码
 git add . && git commit -m "..."
-git tag v1.1.2 && git push origin v1.1.2
+git tag v1.2.2 && git push origin v1.2.2
 ```
 
 Actions 自动构建 → 推镜像 → （若配了自动部署）NAS 自动更新。
@@ -140,7 +140,7 @@ Actions 自动构建 → 推镜像 → （若配了自动部署）NAS 自动更�
 
 ```bash
 cd /volume1/docker/zhijian
-docker pull ghcr.io/<你的用户名>/zhijian:v1.2.0
-echo 'ZJ_IMAGE=ghcr.io/<你的用户名>/zhijian:v1.2.0' > .env
+docker pull ghcr.io/<你的用户名>/zhijian:v1.2.2
+echo 'ZJ_IMAGE=ghcr.io/<你的用户名>/zhijian:v1.2.2' > .env
 docker compose up -d
 ```

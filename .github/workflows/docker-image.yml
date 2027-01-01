@@ -65,6 +65,7 @@ jobs:
           # 同域部署时直接不传这个参数（Dockerfile 里默认空 → 前端走 window.location.origin）
           build-args: |
             NPM_REGISTRY=https://registry.npmjs.org
+            APP_VERSION=${{ inputs.tag || github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

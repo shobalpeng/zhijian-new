@@ -39,10 +39,10 @@ docker login ghcr.io -u <GitHub用户名> -p <PAT>
 
 # 2) 拉取版本镜像
 cd /volume1/docker/zhijian
-docker pull ghcr.io/<用户名>/zhijian:v1.2.0
+docker pull ghcr.io/<用户名>/zhijian:v1.2.2
 
 # 3) 固定本次版本（写入同目录 .env，或临时环境变量）
-echo 'ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.2.0' > .env
+echo 'ZJ_IMAGE=ghcr.io/<用户名>/zhijian:v1.2.2' > .env
 
 # 4) 启动
 docker compose up -d
@@ -113,7 +113,7 @@ Compress-Archive -Path "<项目目录>\.pocketbase\pb_data\*" `
 | 图片 | 聚餐列表里的照片能显示（说明 `storage/` 挂载正确） |
 | 实时同步 | 在后台改一条记录，前端页面会自动刷新（SSE 反代正常） |
 | 微信提醒 | 「我的 → 消息推送」里企业配置保存后，各自设置接收人，点「发送测试」能收到企业微信消息 |
-| 旅行足迹 | 「我的 → 照片足迹」测试连接成功并同步后，旅游页能看到地点、地图与时间线；地点详情能加载缩略图 |
+| 旅行足迹 | 「我的 → 照片足迹」测试连接成功并同步后，旅游页能看到地点、地图与时间线；地点详情能加载缩略图。未配置 MT Photos 时也能新建行程并手动添加城市 / 足迹 |
 
 ---
 
@@ -162,8 +162,8 @@ docker compose start
 ### 升级
 
 ```bash
-docker pull ghcr.io/shobalpeng/zhijian:v1.2.0   # 换成目标版本（仓库所有者按实际替换）
-echo 'ZJ_IMAGE=ghcr.io/shobalpeng/zhijian:v1.2.0' > .env
+docker pull ghcr.io/shobalpeng/zhijian:v1.2.2   # 换成目标版本（仓库所有者按实际替换）
+echo 'ZJ_IMAGE=ghcr.io/shobalpeng/zhijian:v1.2.2' > .env
 docker compose up -d
 ```
 

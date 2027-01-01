@@ -15,6 +15,15 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 
+/**
+ * 弹窗打开时把焦点留在容器上，而不是自动聚焦第一个输入框。
+ * Radix 默认聚焦第一个可聚焦元素；移动端第一条是日期输入框时会直接拉起系统日历/键盘。
+ */
+function focusContainer(e: Event) {
+  e.preventDefault();
+  (e.currentTarget as HTMLElement | null)?.focus();
+}
+
 function useIsMobile() {
   const [mobile, setMobile] = useState(() =>
     typeof window === 'undefined' ? false : window.matchMedia('(max-width: 639px)').matches,
@@ -54,7 +63,8 @@ export function ResponsiveFormDialog({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
           side="bottom"
-          className="mx-auto max-h-[88vh] max-w-lg gap-4 overflow-y-auto rounded-t-2xl px-4 pt-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))]"
+          className="mx-auto max-h-[88vh] max-w-lg gap-4 overflow-y-auto rounded-t-2xl px-4 pt-5 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))] outline-none"
+          onOpenAutoFocus={focusContainer}
         >
           <SheetHeader className="gap-1 pr-10 text-left">
             <SheetTitle>{title}</SheetTitle>
@@ -75,7 +85,10 @@ export function ResponsiveFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto rounded-2xl outline-none"
+        onOpenAutoFocus={focusContainer}
+      >
         <DialogHeader>
           <DialogTitle className="pr-10">{title}</DialogTitle>
           {description ? (

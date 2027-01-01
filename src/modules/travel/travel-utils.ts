@@ -29,6 +29,49 @@ export interface TravelTrip {
   creator?: string;
   /** 逗号分隔的 place_key，表示行程里被手动移除的城市（仅影响展示，不删足迹） */
   excluded_place_keys?: string;
+  /** 手动添加的行程城市（逗号分隔，不依赖 MT Photos 同步） */
+  manual_cities?: string;
+  /** 手动添加的行程足迹，JSON：[`{ "day": "YYYY-MM-DD", "name": "城市名" }`] */
+  manual_days?: string;
+}
+
+export interface TripManualDay {
+  day: string;
+  name: string;
+}
+
+/** 解析手动城市（去重、去空） */
+export function parseManualCities(raw?: string): string[] {
+  const set = new Set<string>();
+  for (const part of (raw || '').split(',')) {
+    const v = part.trim();
+    if (v) set.add(v);
+  }
+  return Array.from(set);
+}
+
+/** 解析手动足迹（容错：非法 JSON / 缺字段直接忽略） */
+export function parseManualDays(raw?: string): TripManualDay[] {
+  if (!raw) return [];
+  try {
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data)) return [];
+    const seen = new Set<string>();
+    const out: TripManualDay[] = [];
+    for (const item of data) {
+      if (!item || typeof item !== 'object') continue;
+      const day = typeof item.day === 'string' ? item.day.slice(0, 10) : '';
+      const name = typeof item.name === 'string' ? item.name.trim() : '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !name) continue;
+      const key = `${day}|${name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ day, name });
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 export interface TravelPlace {
@@ -77,13 +120,11 @@ export interface ExpenseFormValue {
   note: string;
 }
 
-export interface Settlement {
+/** 花费总额与各自付款（付款方仅作记录，不做 AA / 转账结算） */
+export interface ExpenseTotals {
   total: number;
   mine: number;
   theirs: number;
-  diff: number;
-  who: string;
-  settle: number;
 }
 
 export const CATEGORY_LABEL: Record<string, string> = {
@@ -117,8 +158,8 @@ export function dayOf(v: string | undefined | null): string {
   return (v || '').slice(0, 10);
 }
 
-/** 按「当前用户」视角汇总一组花费的总额、各自付款与结算差 */
-export function calcSettlement(expenses: TravelExpense[], userId?: string): Settlement {
+/** 按「当前用户」视角汇总一组花费的总额与各自付款 */
+export function calcExpenseTotals(expenses: TravelExpense[], userId?: string): ExpenseTotals {
   let mine = 0;
   let theirs = 0;
   for (const e of expenses) {
@@ -126,16 +167,7 @@ export function calcSettlement(expenses: TravelExpense[], userId?: string): Sett
     if (e.paid_by === userId) mine += amt;
     else theirs += amt;
   }
-  const total = mine + theirs;
-  const diff = Math.abs(mine - theirs);
-  return {
-    total,
-    mine,
-    theirs,
-    diff,
-    who: mine > theirs ? '我' : 'Ta',
-    settle: diff / 2,
-  };
+  return { total: mine + theirs, mine, theirs };
 }
 
 export function expensesInRange(expenses: TravelExpense[], start: string, end: string) {

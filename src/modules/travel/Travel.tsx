@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   ArrowPathIcon,
@@ -30,13 +30,12 @@ import {
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
-import { formatDateTime, formatMoney, today } from '@/lib/format';
+import { formatDateTime, formatMoney } from '@/lib/format';
 import {
   ExpenseSummary,
   ExpenseTimeline,
   TravelExpenseForm,
   TravelTripForm,
-  TripSummary,
 } from './TravelExpenses';
 import {
   CATEGORY_LABEL,
@@ -87,6 +86,11 @@ function weekdayLabel(day: string) {
   return `周${['日', '一', '二', '三', '四', '五', '六'][d.getDay()]}`;
 }
 
+/** 行程名去掉自动生成的日期前缀，留下城市部分用于简短提示 */
+function tripShortLabel(name: string) {
+  return name.replace(/^\d{4}\.\d{2}\.\d{2}\s*[–-]\s*\d{4}\.\d{2}\.\d{2}\s*/, '').trim() || name;
+}
+
 function buildTripName(start: string, end: string, cities: { name: string }[]) {
   const fmt = (s: string) => s.slice(0, 10).split('-').join('.');
   const range = start === end ? fmt(start) : `${fmt(start)}–${fmt(end)}`;
@@ -97,6 +101,8 @@ function buildTripName(start: string, end: string, cities: { name: string }[]) {
 
 export function TravelPage() {
   const { user, partner } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const placesCol = useCollection<TravelPlace>('travel_places', {
     sort: '-count',
     perPage: 200,
@@ -133,7 +139,42 @@ export function TravelPage() {
     void loadDays();
   }, [loadDays]);
 
-  const [activeTab, setActiveTab] = useState('map');
+  const tabParam = searchParams.get('tab');
+  const activeTab = tabParam && ['map', 'places', 'timeline', 'expenses', 'trips'].includes(tabParam) ? tabParam : 'map';
+  const setActiveTab = (v: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (v === 'map') next.delete('tab');
+        else next.set('tab', v);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  /** 新建行程弹窗由 ?new=1 驱动，底栏「+」和页面按钮共用 */
+  const tripFormOpen = searchParams.get('new') === '1';
+  const openTripForm = () => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('new', '1');
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  const closeTripForm = (goTripsTab = false) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('new');
+        if (goTripsTab) next.set('tab', 'trips');
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const [openYears, setOpenYears] = useState<Set<string>>(
     () => new Set([String(new Date().getFullYear())]),
   );
@@ -143,11 +184,6 @@ export function TravelPage() {
   const [syncing, setSyncing] = useState(false);
   const [syncStage, setSyncStage] = useState('');
   const [billFilterOpen, setBillFilterOpen] = useState(false);
-  const [tripExpenseOpen, setTripExpenseOpen] = useState(false);
-  const [tripEditing, setTripEditing] = useState(false);
-  const [tripDraftName, setTripDraftName] = useState('');
-  const [tripDraftNote, setTripDraftNote] = useState('');
-  const [tripUpdateSaving, setTripUpdateSaving] = useState(false);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -224,30 +260,32 @@ export function TravelPage() {
   const [expenseSaving, setExpenseSaving] = useState(false);
   const [expenseToDelete, setExpenseToDelete] = useState<TravelExpense | null>(null);
   const [expenseDeleting, setExpenseDeleting] = useState(false);
-  const [tripEditingExpense, setTripEditingExpense] = useState<TravelExpense | null>(null);
   const [filterCategory, setFilterCategory] = useState('all');
   const [filterCity, setFilterCity] = useState('all');
   const [filterFrom, setFilterFrom] = useState('');
   const [filterTo, setFilterTo] = useState('');
-  const [tripFormOpen, setTripFormOpen] = useState(false);
   const [tripSaving, setTripSaving] = useState(false);
   const [tripToDelete, setTripToDelete] = useState<TravelTrip | null>(null);
   const [tripDeleting, setTripDeleting] = useState(false);
-  const [activeTripId, setActiveTripId] = useState<string | null>(null);
-  const activeTrip = useMemo(
-    () => (activeTripId ? tripsCol.allRecords.find((t) => t.id === activeTripId) ?? null : null),
-    [activeTripId, tripsCol.allRecords],
-  );
-
-  useEffect(() => {
-    if (tripExpenseOpen || tripEditingExpense) {
-      const el = document.querySelector('[data-slot="dialog-content"]');
-      if (el) el.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, [tripExpenseOpen, tripEditingExpense]);
 
   const allExpenses = expensesCol.allRecords;
   const allTrips = tripsCol.allRecords;
+  /** 每个行程被手动移除的城市（place_key），时间线上这些城市不算「已在行程」 */
+  const excludedKeysByTrip = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const t of allTrips) {
+      map.set(
+        t.id,
+        new Set(
+          (t.excluded_place_keys || '')
+            .split(',')
+            .map((k) => k.trim())
+            .filter(Boolean),
+        ),
+      );
+    }
+    return map;
+  }, [allTrips]);
 
   const expenseToInitial = (expense: TravelExpense): Partial<ExpenseFormValue> => ({
     spent_at: dayOf(expense.spent_at),
@@ -336,6 +374,14 @@ export function TravelPage() {
     return { start: selStart, end, days: calendarDays, cities, photos, expenseCount: expenses.length, expenseTotal };
   }, [selStart, selEnd, timelineDays, allExpenses]);
 
+  /** 选中时间段和已有行程重叠时提示，避免重复生成行程 */
+  const overlappingTrips = useMemo(() => {
+    if (!selectedRange) return [];
+    return allTrips.filter(
+      (t) => dayOf(t.start_date) <= selectedRange.end && dayOf(t.end_date) >= selectedRange.start,
+    );
+  }, [allTrips, selectedRange]);
+
   const ensureYearsOpen = (start: string, end: string) => {
     const y1 = start.slice(0, 4);
     const y2 = end.slice(0, 4);
@@ -395,47 +441,6 @@ export function TravelPage() {
     return Array.from(names).sort((a, b) => a.localeCompare(b, 'zh-CN'));
   }, [activePlaces]);
 
-  const activeTripExpenseInfo = useMemo(() => {
-    if (!activeTrip) {
-      return {
-        minDate: '',
-        maxDate: '',
-        defaultDate: '',
-        defaultCity: '',
-        tripCities: [] as string[],
-        cityOptions: [] as string[],
-      };
-    }
-    const start = activeTrip.start_date.slice(0, 10);
-    const end = activeTrip.end_date.slice(0, 10);
-    const now = today();
-    const defaultDate = now >= start && now <= end ? now : start;
-    const excluded = new Set(
-      (activeTrip.excluded_place_keys || '')
-        .split(',')
-        .map((k) => k.trim())
-        .filter(Boolean),
-    );
-    const cityMap = new Map<string, { name: string; count: number }>();
-    for (const d of timelineDays) {
-      if (d.day < start || d.day > end || excluded.has(d.place_key)) continue;
-      const cur = cityMap.get(d.place_key);
-      if (cur) cur.count += Number(d.count) || 0;
-      else cityMap.set(d.place_key, { name: d.place_name, count: Number(d.count) || 0 });
-    }
-    const tripCities = Array.from(cityMap.values())
-      .sort((a, b) => b.count - a.count)
-      .map((c) => c.name);
-    return {
-      minDate: start,
-      maxDate: end,
-      defaultDate,
-      defaultCity: tripCities[0] || '',
-      tripCities,
-      cityOptions: Array.from(new Set([...tripCities, ...cityOptions])),
-    };
-  }, [activeTrip, timelineDays, cityOptions]);
-
   const hidePlace = async (place: TravelPlace) => {
     try {
       await pb.send('/api/zhijian/travel-place-hidden', {
@@ -476,7 +481,7 @@ export function TravelPage() {
     }
   };
 
-  const buildExpensePayload = (value: ExpenseFormValue, tripId?: string) => {
+  const buildExpensePayload = (value: ExpenseFormValue) => {
     if (!user) return null;
     if (value.payer === 'partner' && !partner) {
       toast.error('还没有绑定伴侣');
@@ -494,23 +499,18 @@ export function TravelPage() {
       paid_by: paidBy,
       note: value.note,
     };
-    if (tripId) payload.trip_id = tripId;
     return payload;
   };
 
-  const createExpense = async (value: ExpenseFormValue, tripId?: string) => {
-    const payload = buildExpensePayload(value, tripId);
+  const createExpense = async (value: ExpenseFormValue) => {
+    const payload = buildExpensePayload(value);
     if (!payload) return;
     setExpenseSaving(true);
     try {
       await expensesCol.create(payload);
       toast.success('已记录');
-      if (tripId) {
-        setTripExpenseOpen(false);
-      } else {
-        setBillFormOpen(false);
-        setEditingExpense(null);
-      }
+      setBillFormOpen(false);
+      setEditingExpense(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '记录失败');
     } finally {
@@ -518,20 +518,15 @@ export function TravelPage() {
     }
   };
 
-  const updateExpense = async (id: string, value: ExpenseFormValue, tripId?: string) => {
-    const payload = buildExpensePayload(value, tripId);
+  const updateExpense = async (id: string, value: ExpenseFormValue) => {
+    const payload = buildExpensePayload(value);
     if (!payload) return;
     setExpenseSaving(true);
     try {
       await expensesCol.update(id, payload);
       toast.success('已保存修改');
-      if (tripId) {
-        setTripExpenseOpen(false);
-        setTripEditingExpense(null);
-      } else {
-        setBillFormOpen(false);
-        setEditingExpense(null);
-      }
+      setBillFormOpen(false);
+      setEditingExpense(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存失败');
     } finally {
@@ -546,7 +541,6 @@ export function TravelPage() {
     try {
       await expensesCol.remove(id);
       toast.success('已删除');
-      if (tripEditingExpense?.id === id) setTripEditingExpense(null);
       if (editingExpense?.id === id) {
         setBillFormOpen(false);
         setEditingExpense(null);
@@ -575,7 +569,7 @@ export function TravelPage() {
         creator: user?.id || '',
       });
       toast.success('行程已保存');
-      setTripFormOpen(false);
+      closeTripForm(true);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存失败');
     } finally {
@@ -589,7 +583,6 @@ export function TravelPage() {
     setTripDeleting(true);
     try {
       await tripsCol.remove(trip.id);
-      if (activeTripId === trip.id) setActiveTripId(null);
       setTripToDelete(null);
       toast.success('行程已删除（花费记录保留）');
     } catch (err) {
@@ -611,44 +604,12 @@ export function TravelPage() {
         creator: user?.id || '',
       })) as unknown as TravelTrip;
       clearSelection();
-      setTripEditing(false);
-      setTripExpenseOpen(false);
-      setTripEditingExpense(null);
-      setActiveTab('trips');
-      setActiveTripId(created.id);
+      navigate(`/travel/trips/${created.id}`);
       toast.success('已生成行程，可继续编辑名称');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '生成失败');
     } finally {
       setTripCreating(false);
-    }
-  };
-
-  const saveTripEdit = async () => {
-    if (!activeTrip) return;
-    const name = tripDraftName.trim();
-    if (!name) {
-      toast.error('请填写行程名称');
-      return;
-    }
-    setTripUpdateSaving(true);
-    try {
-      await tripsCol.update(activeTrip.id, { name, note: tripDraftNote.trim() });
-      setTripEditing(false);
-      toast.success('行程已更新');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '保存失败');
-    } finally {
-      setTripUpdateSaving(false);
-    }
-  };
-
-  const updateTripExcluded = async (keys: string[]) => {
-    if (!activeTrip) return;
-    try {
-      await tripsCol.update(activeTrip.id, { excluded_place_keys: keys.join(',') });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '保存失败');
     }
   };
 
@@ -970,59 +931,7 @@ export function TravelPage() {
             />
           ) : (
             <>
-              {selectedRange ? (
-                <div className="space-y-3 rounded-2xl bg-card p-4 ring-1 ring-primary/20">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-xs text-muted-foreground">
-                        {selectedRange.start === selectedRange.end ? '单日行程' : '已选时间段'}
-                      </p>
-                      <p className="mt-0.5 text-sm font-medium">
-                        {selectedRange.start}
-                        {selectedRange.end !== selectedRange.start ? ` ~ ${selectedRange.end}` : ''}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="inline-flex h-11 shrink-0 items-center rounded-full bg-muted px-3 text-xs text-muted-foreground"
-                      onClick={clearSelection}
-                    >
-                      清除
-                    </button>
-                  </div>
-                  {selectedRange.cities.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedRange.cities.map((c) => (
-                        <span
-                          key={c.name}
-                          className="rounded-full bg-muted px-2 py-0.5 text-xs"
-                        >
-                          {c.name} · {c.count} 张
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    共 {selectedRange.days} 天 · {selectedRange.cities.length} 个城市 ·{' '}
-                    {selectedRange.photos} 张照片
-                    {selectedRange.expenseCount > 0
-                      ? ` · 花费 ${formatMoney(selectedRange.expenseTotal)}`
-                      : ''}
-                  </p>
-                  <Button
-                    className="w-full rounded-xl"
-                    onClick={() => void createTripFromRange()}
-                    disabled={tripCreating}
-                  >
-                    {tripCreating ? '生成中…' : '生成行程'}
-                  </Button>
-                  {!selEnd && (
-                    <p className="text-xs text-muted-foreground">
-                      再点一天设为结束日期；直接点「生成行程」就是单日行程
-                    </p>
-                  )}
-                </div>
-              ) : (
+              {!selectedRange && (
                 <p className="flex items-center gap-2 rounded-2xl bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />
                   点一天作为开始，再点一天作为结束，可生成一段行程。
@@ -1142,6 +1051,13 @@ export function TravelPage() {
                                           const cover = placeCoverMd5(
                                             placesByKey.get(d.place_key),
                                           );
+                                          const tripHits = allTrips.filter((t) => {
+                                            if (day < dayOf(t.start_date) || day > dayOf(t.end_date)) {
+                                              return false;
+                                            }
+                                            return !excludedKeysByTrip.get(t.id)?.has(d.place_key);
+                                          });
+                                          const tripHit = tripHits[0];
                                           return (
                                             <div
                                               key={d.id}
@@ -1161,6 +1077,15 @@ export function TravelPage() {
                                               <span className="min-w-0 flex-1 truncate text-sm font-medium">
                                                 {d.place_name}
                                               </span>
+                                              {tripHit && (
+                                                <span
+                                                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-medium leading-none text-primary"
+                                                  title={tripHits.map((t) => t.name).join('、')}
+                                                >
+                                                  <CheckIcon className="h-3 w-3 shrink-0" />
+                                                  已入行程
+                                                </span>
+                                              )}
                                               <span className="shrink-0 text-xs text-muted-foreground">
                                                 {d.count} 张
                                               </span>
@@ -1182,6 +1107,65 @@ export function TravelPage() {
               })}
             </>
           )}
+
+              {selectedRange && (
+                <>
+                  {/* 给底部悬浮选择条让位，避免最后几年的日期被遮住 */}
+                  <div className="h-44" aria-hidden="true" />
+                  <div className="fixed inset-x-0 bottom-[calc(4rem_+1px_+_env(safe-area-inset-bottom))] z-30 border-t bg-card/95 px-4 py-2.5 backdrop-blur-xl">
+                    <div className="mx-auto w-full max-w-lg space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">
+                            {selectedRange.start}
+                            {selectedRange.end !== selectedRange.start
+                              ? ` ~ ${selectedRange.end}`
+                              : ''}
+                            <span className="ml-1.5 text-xs font-normal text-muted-foreground">
+                              {selectedRange.start === selectedRange.end
+                                ? '单日行程'
+                                : `${selectedRange.days} 天`}{' '}
+                              · {selectedRange.cities.length} 个城市 · {selectedRange.photos} 张照片
+                              {selectedRange.expenseCount > 0
+                                ? ` · 花费 ${formatMoney(selectedRange.expenseTotal)}`
+                                : ''}
+                            </span>
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="inline-flex h-11 shrink-0 items-center rounded-full bg-muted px-3 text-xs text-muted-foreground"
+                          onClick={clearSelection}
+                        >
+                          清除
+                        </button>
+                      </div>
+                      {overlappingTrips.length > 0 && (
+                        <p
+                          className="line-clamp-2 rounded-xl bg-amber-500/10 px-2.5 py-1.5 text-xs leading-relaxed text-amber-700 dark:text-amber-400"
+                          title={overlappingTrips.map((t) => t.name).join('、')}
+                        >
+                          与已有行程重叠：{overlappingTrips.map((t) => tripShortLabel(t.name)).join('、')}，继续生成会重复
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2">
+                        {!selEnd && (
+                          <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                            再点一天设为结束；直接生成即单日
+                          </p>
+                        )}
+                        <Button
+                          className={`rounded-xl ${!selEnd ? 'shrink-0' : 'w-full'}`}
+                          onClick={() => void createTripFromRange()}
+                          disabled={tripCreating}
+                        >
+                          {tripCreating ? '生成中…' : '生成行程'}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
         </TabsContent>
 
         <TabsContent value="expenses" className="space-y-3 pt-2">
@@ -1375,22 +1359,16 @@ export function TravelPage() {
         </TabsContent>
 
         <TabsContent value="trips" className="space-y-3 pt-2">
-          {tripFormOpen ? (
-            <TravelTripForm
-              onSubmit={createTrip}
-              onCancel={() => setTripFormOpen(false)}
-              submitting={tripSaving}
-            />
-          ) : allTrips.length > 0 ? (
+          {allTrips.length > 0 && (
             <Button
               variant="outline"
               className="w-full rounded-xl"
-              onClick={() => setTripFormOpen(true)}
+              onClick={openTripForm}
             >
               <PlusIcon className="mr-1 h-4 w-4" />
               新建行程
             </Button>
-          ) : null}
+          )}
 
           {allTrips.length === 0 ? (
             <EmptyState
@@ -1400,7 +1378,7 @@ export function TravelPage() {
                 <Button
                   variant="outline"
                   className="rounded-xl"
-                  onClick={() => setTripFormOpen(true)}
+                  onClick={openTripForm}
                 >
                   <PlusIcon className="h-4 w-4" />
                   新建行程
@@ -1416,12 +1394,7 @@ export function TravelPage() {
                   <div
                     key={trip.id}
                     className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl bg-card p-4"
-                    onClick={() => {
-                      setTripEditing(false);
-                      setTripExpenseOpen(false);
-                      setTripEditingExpense(null);
-                      setActiveTripId(trip.id);
-                    }}
+                    onClick={() => navigate(`/travel/trips/${trip.id}`)}
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{trip.name}</p>
@@ -1464,163 +1437,6 @@ export function TravelPage() {
         }}
       />
 
-      <Dialog
-        open={!!activeTrip}
-        onOpenChange={(v) => {
-          if (!v) {
-            setActiveTripId(null);
-            setTripEditing(false);
-            setTripExpenseOpen(false);
-            setTripEditingExpense(null);
-          }
-        }}
-      >
-        <DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
-          {activeTrip && (
-            <>
-              <DialogHeader>
-                {tripEditing ? (
-                  <>
-                    <DialogTitle className="sr-only">编辑行程</DialogTitle>
-                    <div className="space-y-2 pr-10">
-                      <Input
-                        id="trip-edit-name"
-                        autoFocus
-                        value={tripDraftName}
-                        onChange={(e) => setTripDraftName(e.target.value)}
-                        onFocus={(e) => e.currentTarget.select()}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void saveTripEdit();
-                          }
-                        }}
-                        placeholder="行程名称"
-                        className="h-8 rounded-lg px-2 text-base font-medium"
-                      />
-                      <Input
-                        id="trip-edit-note"
-                        value={tripDraftNote}
-                        onChange={(e) => setTripDraftNote(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void saveTripEdit();
-                          }
-                        }}
-                        placeholder="备注（可选）"
-                        className="h-8 rounded-lg px-2 text-sm"
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <DialogTitle className="truncate pr-10">
-                    <button
-                      type="button"
-                      className="block max-w-full cursor-pointer truncate text-left underline decoration-dotted decoration-1 underline-offset-4 decoration-muted-foreground/50 transition-colors hover:text-primary hover:decoration-primary"
-                      title="点击编辑标题"
-                      onClick={() => {
-                        if (!activeTrip) return;
-                        setTripExpenseOpen(false);
-                        setTripEditingExpense(null);
-                        setTripDraftName(activeTrip.name);
-                        setTripDraftNote(activeTrip.note || '');
-                        setTripEditing(true);
-                      }}
-                    >
-                      {activeTrip.name}
-                    </button>
-                  </DialogTitle>
-                )}
-                <DialogDescription>行程汇总 · 点击标题可修改</DialogDescription>
-              </DialogHeader>
-              {!tripEditing &&
-                (tripExpenseOpen || tripEditingExpense ? (
-                  <TravelExpenseForm
-                    key={
-                      tripEditingExpense
-                        ? `edit-${tripEditingExpense.id}`
-                        : `new-${activeTrip.id}`
-                    }
-                    cityOptions={activeTripExpenseInfo.cityOptions}
-                    citySelectOptions={activeTripExpenseInfo.tripCities}
-                    hasPartner={!!partner}
-                    defaultCity={activeTripExpenseInfo.defaultCity}
-                    initialDate={activeTripExpenseInfo.defaultDate}
-                    minDate={activeTripExpenseInfo.minDate}
-                    maxDate={activeTripExpenseInfo.maxDate}
-                    initial={
-                      tripEditingExpense
-                        ? expenseToInitial(tripEditingExpense)
-                        : undefined
-                    }
-                    onSubmit={(v) =>
-                      tripEditingExpense
-                        ? updateExpense(tripEditingExpense.id, v, activeTrip.id)
-                        : createExpense(v, activeTrip.id)
-                    }
-                    onCancel={() => {
-                      setTripExpenseOpen(false);
-                      setTripEditingExpense(null);
-                    }}
-                    submitting={expenseSaving}
-                  />
-                ) : (
-                  <Button
-                    variant="outline"
-                    className="w-full rounded-xl"
-                    onClick={() => {
-                      setTripEditingExpense(null);
-                      setTripExpenseOpen(true);
-                    }}
-                  >
-                    <PlusIcon className="mr-1 h-4 w-4" />
-                    记一笔花费
-                  </Button>
-                ))}
-              <TripSummary
-                trip={activeTrip}
-                expenses={allExpenses}
-                days={timelineDays}
-                userId={user?.id}
-                onUpdateExcluded={updateTripExcluded}
-                onEditExpense={(exp) => {
-                  setTripExpenseOpen(false);
-                  setTripEditingExpense(exp);
-                }}
-                onRemoveExpense={(exp) => setExpenseToDelete(exp)}
-                showNote={!tripEditing}
-              />
-              <DialogFooter className="flex-row items-center justify-between">
-                {tripEditing ? (
-                  <Button
-                    className="rounded-xl"
-                    disabled={tripUpdateSaving}
-                    onClick={() => void saveTripEdit()}
-                  >
-                    {tripUpdateSaving ? '保存中…' : '保存'}
-                  </Button>
-                ) : (
-                  <span />
-                )}
-                <Button
-                  variant="outline"
-                  className="rounded-xl"
-                  onClick={() => {
-                    setActiveTripId(null);
-                    setTripEditing(false);
-                    setTripExpenseOpen(false);
-                    setTripEditingExpense(null);
-                  }}
-                >
-                  关闭
-                </Button>
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
-
       <ResponsiveFormDialog
         open={billFormOpen}
         onOpenChange={(v) => {
@@ -1646,6 +1462,22 @@ export function TravelPage() {
             setEditingExpense(null);
           }}
           submitting={expenseSaving}
+        />
+      </ResponsiveFormDialog>
+
+      <ResponsiveFormDialog
+        open={tripFormOpen}
+        onOpenChange={(v) => {
+          if (!v) closeTripForm();
+        }}
+        title="新建行程"
+        description="设定日期区间，花费会按行程汇总"
+      >
+        <TravelTripForm
+          hideTitle
+          onSubmit={createTrip}
+          onCancel={() => closeTripForm()}
+          submitting={tripSaving}
         />
       </ResponsiveFormDialog>
 

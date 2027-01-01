@@ -5,6 +5,7 @@ import {
   EllipsisHorizontalIcon,
   MapPinIcon,
   PencilSquareIcon,
+  PlusIcon,
   TrashIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
@@ -18,18 +19,19 @@ import {
   CATEGORY_ICON,
   CATEGORY_LABEL,
   CATEGORY_OPTIONS,
-  calcSettlement,
+  calcExpenseTotals,
   dayOf,
   expensesForTrip,
   type ExpenseFormValue,
   type TravelDay,
   type TravelExpense,
   type TravelTrip,
+  type TripManualDay,
 } from './travel-utils';
 
-/** 一组花费的汇总卡片（总花费 / 我付 / Ta付 / 结算） */
+/** 一组花费的汇总卡片（总花费 / 我付 / Ta付，仅记录不做结算） */
 export function ExpenseSummary({ expenses, userId }: { expenses: TravelExpense[]; userId?: string }) {
-  const s = calcSettlement(expenses, userId);
+  const s = calcExpenseTotals(expenses, userId);
   return (
     <div className="space-y-2 rounded-2xl bg-card p-4">
       <div className="flex items-end justify-between gap-2">
@@ -42,11 +44,6 @@ export function ExpenseSummary({ expenses, userId }: { expenses: TravelExpense[]
           <p>Ta 付 {formatMoney(s.theirs)}</p>
         </div>
       </div>
-      {s.diff > 0 && (
-        <p className="border-t pt-2 text-xs text-muted-foreground">
-          {s.who}多付了 {formatMoney(s.diff)}，结算时对方转 {formatMoney(s.settle)}
-        </p>
-      )}
     </div>
   );
 }
@@ -245,8 +242,9 @@ export function TravelExpenseForm({
         <p className="text-sm font-medium">{isEdit ? '修改花费' : '记一笔花费'}</p>
       )}
 
-      <div className={hasCityChoices ? 'space-y-2' : 'flex gap-2'}>
-        <div className={hasCityChoices ? 'space-y-2' : 'flex-1 space-y-2'}>
+      <div className={hasCityChoices ? 'space-y-2' : 'flex flex-col gap-3 sm:flex-row sm:gap-2'}>
+        <div className={hasCityChoices ? 'space-y-2' : 'space-y-2 sm:flex-1'}>
+
           <Label htmlFor="travel-exp-date">日期</Label>
           <Input
             id="travel-exp-date"
@@ -268,7 +266,7 @@ export function TravelExpenseForm({
           )}
         </div>
         {!hasCityChoices && (
-          <div className="flex-1 space-y-2">
+          <div className="space-y-2 sm:flex-1">
             <Label htmlFor="travel-exp-city">城市</Label>
             <Input
               id="travel-exp-city"
@@ -433,10 +431,13 @@ export function TravelTripForm({
   onSubmit,
   onCancel,
   submitting,
+  hideTitle,
 }: {
   onSubmit: (value: { name: string; start_date: string; end_date: string; note: string }) => Promise<void> | void;
   onCancel?: () => void;
   submitting?: boolean;
+  /** 在弹窗里用时由弹窗标题代替表单自带的「新建行程」标题 */
+  hideTitle?: boolean;
 }) {
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState(today());
@@ -457,7 +458,7 @@ export function TravelTripForm({
 
   return (
     <div className="space-y-3 rounded-2xl bg-card p-4">
-      <p className="text-sm font-medium">新建行程</p>
+      {!hideTitle && <p className="text-sm font-medium">新建行程</p>}
       <div className="space-y-2">
         <Label htmlFor="trip-name">名称</Label>
         <Input
@@ -467,12 +468,12 @@ export function TravelTripForm({
           placeholder="如：国庆福建行"
         />
       </div>
-      <div className="flex gap-2">
-        <div className="flex-1 space-y-2">
+      <div className="flex flex-col gap-3 sm:flex-row sm:gap-2">
+        <div className="space-y-2 sm:flex-1">
           <Label htmlFor="trip-start">开始日期</Label>
           <Input id="trip-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
         </div>
-        <div className="flex-1 space-y-2">
+        <div className="space-y-2 sm:flex-1">
           <Label htmlFor="trip-end">结束日期</Label>
           <Input id="trip-end" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
         </div>
@@ -505,6 +506,12 @@ export function TripSummary({
   onEditExpense,
   onRemoveExpense,
   showNote = true,
+  manualCities = [],
+  manualDays = [],
+  onAddManualCity,
+  onRemoveManualCity,
+  onAddManualDay,
+  onRemoveManualDay,
 }: {
   trip: TravelTrip;
   expenses: TravelExpense[];
@@ -514,6 +521,14 @@ export function TripSummary({
   onEditExpense?: (expense: TravelExpense) => void;
   onRemoveExpense?: (expense: TravelExpense) => void;
   showNote?: boolean;
+  /** 手动添加的城市（不依赖 MT Photos 同步） */
+  manualCities?: string[];
+  /** 手动添加的足迹：哪一天在哪个城市 */
+  manualDays?: TripManualDay[];
+  onAddManualCity?: (name: string) => void;
+  onRemoveManualCity?: (name: string) => void;
+  onAddManualDay?: (day: string, name: string) => void;
+  onRemoveManualDay?: (day: string, name: string) => void;
 }) {
   const list = useMemo(
     () => expensesForTrip(expenses, trip),
@@ -570,6 +585,81 @@ export function TripSummary({
     void onUpdateExcluded(Array.from(next));
   };
 
+  // ── 手动添加城市 / 足迹（没有用 MT Photos 时也能建行程） ──
+  const [cityFormOpen, setCityFormOpen] = useState(false);
+  const [cityDraft, setCityDraft] = useState('');
+  const [dayFormOpen, setDayFormOpen] = useState(false);
+  const [dayDraft, setDayDraft] = useState('');
+  const [dayCityDraft, setDayCityDraft] = useState('');
+
+  const manualCityList = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const n of [...manualCities, ...manualDays.map((d) => d.name)]) {
+      const v = n.trim();
+      if (v && !seen.has(v)) {
+        seen.add(v);
+        out.push(v);
+      }
+    }
+    return out;
+  }, [manualCities, manualDays]);
+  const includedNameSet = useMemo(
+    () => new Set(includedCities.map((c) => c.name)),
+    [includedCities],
+  );
+  const extraManualCities = manualCityList.filter((n) => !includedNameSet.has(n));
+
+  /** MT 足迹 + 手动足迹按天合并（同天同城只显示一次） */
+  const mergedTripDays = useMemo(() => {
+    const map = new Map<string, { name: string; manual: boolean }[]>();
+    for (const [day, items] of tripDays) {
+      const arr: { name: string; manual: boolean }[] = [];
+      for (const d of items) {
+        if (!arr.some((x) => x.name === d.place_name)) {
+          arr.push({ name: d.place_name, manual: false });
+        }
+      }
+      map.set(day, arr);
+    }
+    const start = dayOf(trip.start_date);
+    const end = dayOf(trip.end_date);
+    for (const m of manualDays) {
+      if (m.day < start || m.day > end) continue;
+      const arr = map.get(m.day) ?? [];
+      if (!arr.some((x) => x.name === m.name)) arr.push({ name: m.name, manual: true });
+      map.set(m.day, arr);
+    }
+    return Array.from(map.entries()).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  }, [tripDays, manualDays, trip.start_date, trip.end_date]);
+
+  const submitCity = () => {
+    if (!onAddManualCity) return;
+    const v = cityDraft.trim();
+    if (!v) return;
+    onAddManualCity(v);
+    setCityDraft('');
+  };
+
+  const toggleDayForm = () => {
+    if (!dayFormOpen) {
+      const s = dayOf(trip.start_date);
+      const e = dayOf(trip.end_date);
+      const t = today();
+      setDayDraft(t >= s && t <= e ? t : s);
+      setDayCityDraft('');
+    }
+    setDayFormOpen((v) => !v);
+  };
+
+  const submitDay = () => {
+    if (!onAddManualDay) return;
+    const v = dayCityDraft.trim();
+    if (!v || !dayDraft) return;
+    onAddManualDay(dayDraft, v);
+    setDayCityDraft('');
+  };
+
   const byCategory = useMemo(() => {
     const map = new Map<string, number>();
     for (const e of list) map.set(e.category, (map.get(e.category) ?? 0) + (Number(e.amount) || 0));
@@ -596,13 +686,52 @@ export function TripSummary({
       {days && (
         <div className="space-y-4">
           <div>
-            <p className="mb-2 text-xs text-muted-foreground">
-              行程城市
-              {onUpdateExcluded && includedCities.length > 0 ? '（点 × 可从行程移除）' : ''}
-            </p>
-            {includedCities.length === 0 && removedCities.length === 0 ? (
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                行程城市
+                {onUpdateExcluded && includedCities.length > 0 ? '（点 × 可从行程移除）' : ''}
+              </p>
+              {onAddManualCity && (
+                <button
+                  type="button"
+                  onClick={() => setCityFormOpen((v) => !v)}
+                  aria-expanded={cityFormOpen}
+                  className="relative inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium text-primary after:absolute after:-inset-1.5 after:content-['']"
+                >
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  {cityFormOpen ? '收起' : '添加城市'}
+                </button>
+              )}
+            </div>
+            {cityFormOpen && onAddManualCity && (
+              <div className="mb-2 flex gap-2">
+                <Input
+                  value={cityDraft}
+                  onChange={(e) => setCityDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      submitCity();
+                    }
+                  }}
+                  placeholder="城市名，如：厦门市"
+                  aria-label="手动添加城市"
+                />
+                <Button
+                  type="button"
+                  className="shrink-0 rounded-xl"
+                  onClick={submitCity}
+                  disabled={!cityDraft.trim()}
+                >
+                  添加
+                </Button>
+              </div>
+            )}
+            {includedCities.length === 0 &&
+            extraManualCities.length === 0 &&
+            removedCities.length === 0 ? (
               <p className="rounded-2xl bg-muted/40 px-4 py-4 text-center text-xs text-muted-foreground">
-                这段时间没有照片足迹记录
+                还没有行程城市，可点上方「添加城市」手动添加
               </p>
             ) : (
               <>
@@ -626,7 +755,26 @@ export function TripSummary({
                       )}
                     </span>
                   ))}
-                  {includedCities.length === 0 && (
+                  {extraManualCities.map((name) => (
+                    <span
+                      key={`manual-${name}`}
+                      className="inline-flex min-h-11 items-center gap-1 rounded-full border border-dashed border-border bg-card pl-3 pr-0.5 text-sm"
+                    >
+                      {name}
+                      {onRemoveManualCity && (
+                        <button
+                          type="button"
+                          aria-label={`移除手动城市${name}`}
+                          title="移除手动添加的城市及其手动足迹"
+                          onClick={() => onRemoveManualCity(name)}
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+                        >
+                          <XMarkIcon className="h-4 w-4" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                  {includedCities.length === 0 && extraManualCities.length === 0 && (
                     <span className="text-xs text-muted-foreground">已移除全部城市</span>
                   )}
                 </div>
@@ -651,28 +799,93 @@ export function TripSummary({
           </div>
 
           <div>
-            <p className="mb-2 text-xs text-muted-foreground">行程足迹</p>
-            {tripDays.length === 0 ? (
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">行程足迹</p>
+              {onAddManualDay && (
+                <button
+                  type="button"
+                  onClick={toggleDayForm}
+                  aria-expanded={dayFormOpen}
+                  className="relative inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium text-primary after:absolute after:-inset-1.5 after:content-['']"
+                >
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  {dayFormOpen ? '收起' : '添加足迹'}
+                </button>
+              )}
+            </div>
+            {dayFormOpen && onAddManualDay && (
+              <div className="mb-2 space-y-2 rounded-xl bg-muted/40 p-2.5">
+                <Input
+                  type="date"
+                  aria-label="足迹日期"
+                  min={dayOf(trip.start_date)}
+                  max={dayOf(trip.end_date)}
+                  value={dayDraft}
+                  onChange={(e) => setDayDraft(e.target.value)}
+                />
+                <Input
+                  value={dayCityDraft}
+                  onChange={(e) => setDayCityDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      submitDay();
+                    }
+                  }}
+                  placeholder="城市名，如：厦门市"
+                  aria-label="足迹城市"
+                />
+                <Button
+                  type="button"
+                  className="w-full rounded-xl"
+                  onClick={submitDay}
+                  disabled={!dayCityDraft.trim() || !dayDraft}
+                >
+                  添加足迹
+                </Button>
+              </div>
+            )}
+            {mergedTripDays.length === 0 ? (
               <p className="rounded-2xl bg-muted/40 px-4 py-4 text-center text-xs text-muted-foreground">
-                {includedCities.length === 0 ? '还没有纳入城市' : '没有纳入任何城市足迹'}
+                还没有行程足迹，可点上方「添加足迹」手动添加
               </p>
             ) : (
               <div className="divide-y divide-border/60 overflow-hidden rounded-2xl bg-card">
-                {tripDays.map(([day, items]) => (
+                {mergedTripDays.map(([day, items]) => (
                   <div
                     key={day}
                     className="flex items-start justify-between gap-3 px-4 py-2.5"
                   >
                     <span className="shrink-0 text-sm font-medium">{day.slice(5)}</span>
                     <div className="flex flex-wrap justify-end gap-1">
-                      {items.map((d) => (
-                        <span
-                          key={d.id}
-                          className="rounded-full bg-muted px-2 py-0.5 text-xs"
-                        >
-                          {d.place_name}
-                        </span>
-                      ))}
+                      {items.map((it) =>
+                        it.manual ? (
+                          <span
+                            key={`${day}-${it.name}`}
+                            className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-border bg-card pl-2 pr-0.5 text-xs"
+                          >
+                            {it.name}
+                            {onRemoveManualDay && (
+                              <button
+                                type="button"
+                                aria-label={`删除手动足迹${day}${it.name}`}
+                                title="删除这条手动足迹"
+                                onClick={() => onRemoveManualDay(day, it.name)}
+                                className="relative inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors after:absolute after:-inset-2.5 after:content-[''] hover:text-destructive"
+                              >
+                                <XMarkIcon className="h-3 w-3" />
+                              </button>
+                            )}
+                          </span>
+                        ) : (
+                          <span
+                            key={`${day}-${it.name}`}
+                            className="rounded-full bg-muted px-2 py-0.5 text-xs"
+                          >
+                            {it.name}
+                          </span>
+                        ),
+                      )}
                     </div>
                   </div>
                 ))}

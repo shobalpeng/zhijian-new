@@ -1,7 +1,38 @@
 import path from "path"
+import { execSync } from "node:child_process"
+import { readFileSync } from "node:fs"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig, loadEnv } from "vite"
+
+/**
+ * 构建版本号（显示在「我的」页底部）：
+ * 1. 优先用构建环境传入的 VITE_APP_VERSION（Docker 构建时由 tag / APP_VERSION arg 注入）
+ * 2. 本地开发用 git 最近的 tag（如 v1.2.1）
+ * 3. 都没有时回退 package.json 的 version
+ */
+function resolveAppVersion() {
+  const fromEnv = (process.env.VITE_APP_VERSION || "").trim()
+  if (fromEnv) return fromEnv.replace(/^v/i, "")
+  try {
+    const tag = execSync("git describe --tags --abbrev=0", {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim()
+    if (tag) return tag.replace(/^v/i, "")
+  } catch {
+    /* 没有 git 环境就回退 package.json */
+  }
+  try {
+    const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
+      version?: string
+    }
+    return pkg.version || "dev"
+  } catch {
+    return "dev"
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -24,6 +55,9 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(resolveAppVersion()),
+    },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {

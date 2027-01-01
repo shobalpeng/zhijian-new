@@ -24,6 +24,9 @@ COPY . .
 # 留空 = 前端用同域地址（推荐，无需知道最终域名）
 # 只有需要跨域调用 PocketBase 时才填，例如 https://pb.example.com
 ARG VITE_POCKETBASE_URL=""
+# 页面显示的版本号；构建时由 GitHub Actions 传入 tag（如 v1.2.2）
+ARG APP_VERSION=dev
+ENV VITE_APP_VERSION=$APP_VERSION
 ENV VITE_POCKETBASE_URL=$VITE_POCKETBASE_URL
 
 RUN npm run build
@@ -52,9 +55,10 @@ RUN set -eux; \
 FROM nginx:stable-alpine
 
 ARG PB_VERSION=0.40.6
+ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="zhijian" \
       org.opencontainers.image.description="织间 · 情侣生活记录（Vite SPA + PocketBase）" \
-      org.opencontainers.image.version="1.0"
+      org.opencontainers.image.version="${APP_VERSION}"
 
 # tzdata：让容器内时间是东八区；python3：运行可选运维脚本（warm_thumbs.py）
 RUN apk add --no-cache tzdata python3
